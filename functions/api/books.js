@@ -171,6 +171,7 @@ export async function onRequestGet({ request, env }) {
 
     if (isSeller) {
       params.push(Number(auth.user.seller_id));
+      clauses.push("LOWER(TRIM(b.publisher)) = 'ibn al-arabi foundation'");
     }
 
     if (!includeInactive) {

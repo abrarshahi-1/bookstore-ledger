@@ -425,7 +425,9 @@ function renderCatalogPublisherFilter() {
 
 async function loadBooks() {
   const data = await apiFetch('/api/books');
-  state.books = data.books || [];
+  const books = data.books || [];
+  state.books =
+    state.user?.role === 'seller' ? books.filter((b) => isIbnAlArabiBook(b)) : books;
   renderCatalogPublisherFilter();
   renderCatalogTable();
 }

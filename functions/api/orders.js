@@ -11,6 +11,7 @@ import {
   getSellersFinancialMap,
   todayISO,
 } from '../../lib/finance.js';
+import { sendPurchaseOrderEmails } from '../../lib/email.js';
 
 const ALLOWED_PUBLISHER = 'ibn al-arabi foundation';
 const MONTH_NAMES = [
@@ -342,7 +343,12 @@ export async function onRequestPost({ request, env }) {
     }
 
     const created = await fetchSingleOrder(env.DB, orderId);
-    return json({ ...created, created: true }, 201);
+    const emailNotification = await sendPurchaseOrderEmails(env, {
+      event: 'submitted',
+      order: created.order,
+      items: created.items,
+    });
+    return json({ ...created, created: true, email_notification: emailNotification }, 201);
   } catch (err) {
     return json({ error: 'Failed to submit purchase order', details: err.message }, 500);
   }
@@ -391,7 +397,12 @@ export async function onRequestPut({ request, env }) {
         .run();
 
       const updated = await fetchSingleOrder(env.DB, id);
-      return json({ ...updated, cancelled: true });
+      const emailNotification = await sendPurchaseOrderEmails(env, {
+        event: 'cancelled',
+        order: updated.order,
+        items: updated.items,
+      });
+      return json({ ...updated, cancelled: true, email_notification: emailNotification });
     }
 
     if (auth.user.role !== 'admin') {
@@ -459,7 +470,12 @@ export async function onRequestPut({ request, env }) {
     }
 
     const updated = await fetchSingleOrder(env.DB, id);
-    return json({ ...updated, approved: true });
+    const emailNotification = await sendPurchaseOrderEmails(env, {
+      event: 'approved',
+      order: updated.order,
+      items: updated.items,
+    });
+    return json({ ...updated, approved: true, email_notification: emailNotification });
   } catch (err) {
     return json({ error: 'Failed to update purchase order', details: err.message }, 500);
   }

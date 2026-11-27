@@ -1,4 +1,5 @@
 import { ensureBookStockSchema, requireAdmin, requireAuth } from '../../lib/auth.js';
+import { sendMonthlySaleOrderEmails } from '../../lib/email.js';
 
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), {
@@ -39,6 +40,7 @@ async function fetchSingleRecord(env, recordId) {
        r.grand_total, r.notes, r.created_at,
        s.name AS seller_name, s.urdu_name AS seller_urdu_name,
        s.city AS seller_city, s.phone AS seller_phone,
+       s.email AS seller_email,
        s.default_discount AS seller_default_discount
      FROM monthly_records r
      JOIN sellers s ON s.id = r.seller_id
@@ -357,7 +359,17 @@ export async function onRequestPost({ request, env }) {
     }
 
     const created = await fetchSingleRecord(env, newRecordId);
-    return json({ ...created, created: true }, 201);
+    let emailNotification = null;
+    if (String(created?.record?.record_type || '').trim().toLowerCase() === 'sale') {
+      emailNotification = await sendMonthlySaleOrderEmails(env, {
+        record: created.record,
+        items: created.items,
+      });
+    }
+    return json(
+      emailNotification ? { ...created, created: true, email_notification: emailNotification } : { ...created, created: true },
+      201
+    );
   } catch (err) {
     return json({ error: 'Failed to save monthly record', details: err.message }, 500);
   }
