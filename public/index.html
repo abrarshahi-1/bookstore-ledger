@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@400;500;600;700&family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261127j" />
+  <link rel="stylesheet" href="/styles.css?v=20261127k" />
 </head>
 <body>
   <!-- ==================== AUTHENTICATION SCREEN ==================== -->
@@ -81,6 +81,7 @@
             <button class="tab-btn" data-view="catalog" role="tab" aria-selected="false">Master Book Catalog</button>
             <button class="tab-btn" data-view="ledgers" role="tab" aria-selected="false">Seller Khata</button>
             <button class="tab-btn" data-view="orders" role="tab" aria-selected="false">Purchase Orders</button>
+            <button class="tab-btn" data-view="account" role="tab" aria-selected="false">Accounts &amp; Statements</button>
           </nav>
           <div class="user-chip">
             <span id="user-role-badge" class="role-badge"></span>
@@ -485,22 +486,216 @@
             <table class="ledger-table" id="orders-table">
               <thead>
                 <tr>
-                  <th style="width: 72px;">PO #</th>
+                  <th style="width: 66px;">PO #</th>
                   <th>Invoice No</th>
-                  <th style="width: 115px;">Date</th>
+                  <th style="width: 105px;">Date</th>
+                  <th style="width: 105px;">Due Date</th>
                   <th>Seller</th>
-                  <th style="width: 95px;" class="text-right">Quantity</th>
-                  <th style="width: 135px;" class="text-right">Grand Total</th>
-                  <th style="width: 110px;">Status</th>
-                  <th style="width: 230px;" class="text-right">Actions</th>
+                  <th style="width: 115px;" class="text-right">Amount</th>
+                  <th style="width: 115px;" class="text-right">Balance Due</th>
+                  <th style="width: 145px;">Status</th>
+                  <th style="width: 240px;" class="text-right">Actions</th>
                 </tr>
               </thead>
               <tbody id="orders-tbody">
                 <tr class="empty-row">
-                  <td colspan="8">Loading purchase orders...</td>
+                  <td colspan="9">Loading purchase orders...</td>
                 </tr>
               </tbody>
             </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 5: SELLER FINANCIAL PANEL & STATEMENT ==================== -->
+      <section id="view-account" class="view hidden" aria-labelledby="account-heading">
+        <!-- Admin Customers / Receivables Directory -->
+        <div id="admin-customers-card" class="card hidden">
+          <div class="card-header">
+            <div>
+              <h2 id="account-heading" class="section-title">Active Sellers &amp; Receivables</h2>
+              <p class="muted">Select any seller to inspect complete financial transactions, record payments, or print their Statement of Accounts.</p>
+            </div>
+            <div class="header-actions">
+              <select id="account-seller-select" class="control control-narrow"></select>
+              <button type="button" id="btn-account-new-seller" class="btn btn-primary btn-sm">+ Add Seller</button>
+            </div>
+          </div>
+
+          <div class="table-responsive">
+            <table class="ledger-table" id="customers-directory-table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>City</th>
+                  <th>Email</th>
+                  <th>Phone</th>
+                  <th class="text-right">Receivables (Balance Due)</th>
+                  <th class="text-right">Unused Credits</th>
+                  <th class="text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="customers-directory-tbody">
+                <tr class="empty-row"><td colspan="7">Loading sellers...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Selected Seller Financial Panel -->
+        <div id="seller-financial-panel" class="hidden">
+          <div class="card panel-hero-card">
+            <div class="panel-hero">
+              <div>
+                <div class="panel-hero-title-row">
+                  <h2 id="panel-seller-name" class="section-title">Seller Account</h2>
+                  <span id="panel-seller-urdu" class="brand-urdu font-urdu" dir="rtl"></span>
+                  <span id="panel-credit-badge" class="badge hidden"></span>
+                </div>
+                <p id="panel-seller-contact" class="muted"></p>
+              </div>
+              <div class="panel-hero-actions">
+                <div class="panel-balance-box">
+                  <span class="metric-label">Balance Due</span>
+                  <strong id="panel-balance-due" class="panel-balance-val">Rs 0</strong>
+                </div>
+                <button type="button" id="btn-edit-panel-seller" class="btn btn-secondary btn-sm hidden">Edit Details</button>
+                <button type="button" id="btn-open-payment-modal" class="btn btn-primary btn-sm hidden">+ Record Payment</button>
+                <button type="button" id="btn-panel-new-po" class="btn btn-primary btn-sm">+ New Purchase Order</button>
+              </div>
+            </div>
+
+            <div class="subtabs" role="tablist" aria-label="Account sections">
+              <button type="button" class="subtab-btn active" data-account-tab="overview">Overview</button>
+              <button type="button" class="subtab-btn" data-account-tab="transactions">Transactions</button>
+              <button type="button" class="subtab-btn" data-account-tab="statement">Statement</button>
+            </div>
+          </div>
+
+          <!-- Sub-tab 1: Overview -->
+          <div id="account-sub-overview" class="account-subview">
+            <div class="finance-kpi-grid" id="panel-overview-kpis"></div>
+
+            <div class="overview-two-col">
+              <div class="card">
+                <h3 class="section-title" style="margin-bottom: 12px;">Account Details</h3>
+                <dl id="panel-overview-details" class="detail-list"></dl>
+              </div>
+              <div class="card">
+                <h3 class="section-title" style="margin-bottom: 12px;">Recent Activity Timeline</h3>
+                <div id="panel-activity-timeline" class="timeline-list"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-tab 2: Transactions -->
+          <div id="account-sub-transactions" class="account-subview hidden">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="section-title">Invoices (Purchase Orders)</h3>
+                  <p class="muted">Approved purchase orders become invoices with balance tracking.</p>
+                </div>
+              </div>
+              <div class="table-responsive">
+                <table class="ledger-table">
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Invoice #</th>
+                      <th>Due Date</th>
+                      <th class="text-right">Qty</th>
+                      <th class="text-right">Amount</th>
+                      <th class="text-right">Balance Due</th>
+                      <th>Status</th>
+                      <th class="text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="panel-invoices-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="section-title">Payments Received</h3>
+                  <p class="muted">Cash, bank, or cheque payments received from this seller.</p>
+                </div>
+                <button type="button" id="btn-tx-record-payment" class="btn btn-primary btn-sm hidden">+ Record Payment</button>
+              </div>
+              <div class="table-responsive">
+                <table class="ledger-table">
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Receipt #</th>
+                      <th>Invoice #</th>
+                      <th>Method</th>
+                      <th>Notes</th>
+                      <th class="text-right">Amount</th>
+                      <th id="panel-pay-actions-col" class="text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="panel-payments-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="section-title">Book Supplies &amp; Khata Records</h3>
+                  <p class="muted">Consignment and direct book records in Seller Khata.</p>
+                </div>
+              </div>
+              <div class="table-responsive">
+                <table class="ledger-table">
+                  <thead>
+                    <tr>
+                      <th>Ref #</th>
+                      <th>Date</th>
+                      <th>Period</th>
+                      <th>Type</th>
+                      <th class="text-right">Copies</th>
+                      <th class="text-right">Total</th>
+                      <th class="text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="panel-khata-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-tab 3: Statement of Accounts -->
+          <div id="account-sub-statement" class="account-subview hidden">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="section-title">Statement of Accounts</h3>
+                  <p class="muted">Filter statement date range or print an A4 statement.</p>
+                </div>
+                <div class="header-actions">
+                  <button type="button" id="btn-stmt-all-time" class="btn btn-ghost btn-sm">All Time</button>
+                  <button type="button" id="btn-stmt-this-year" class="btn btn-ghost btn-sm">This Year</button>
+                  <button type="button" id="btn-print-statement" class="btn btn-primary btn-sm">Print Statement</button>
+                </div>
+              </div>
+              <div class="filter-bar">
+                <div class="field" style="flex: 1; min-width: 150px;">
+                  <label for="stmt-from-date">From Date</label>
+                  <input type="date" id="stmt-from-date" class="control" />
+                </div>
+                <div class="field" style="flex: 1; min-width: 150px;">
+                  <label for="stmt-to-date">To Date</label>
+                  <input type="date" id="stmt-to-date" class="control" />
+                </div>
+                <button type="button" id="btn-apply-stmt-dates" class="btn btn-secondary" style="align-self: flex-end;">Apply Range</button>
+              </div>
+            </div>
+
+            <div id="statement-paper" class="card statement-paper"></div>
           </div>
         </div>
       </section>
@@ -567,10 +762,34 @@
             <input type="number" id="seller-discount" class="control" min="0" max="100" step="0.5" value="25" required />
           </div>
         </div>
-        <div class="field">
-          <label for="seller-phone">Phone</label>
-          <input type="text" id="seller-phone" class="control" placeholder="e.g. 051-5512801" />
+        <div class="form-grid two-col">
+          <div class="field">
+            <label for="seller-phone">Phone</label>
+            <input type="text" id="seller-phone" class="control" placeholder="e.g. 051-5512801" />
+          </div>
+          <div class="field">
+            <label for="seller-email">Email</label>
+            <input type="email" id="seller-email" class="control" placeholder="e.g. accounts@bookstore.com" />
+          </div>
         </div>
+        <div class="field">
+          <label for="seller-address">Address</label>
+          <input type="text" id="seller-address" class="control" placeholder="Shop / Committee Chowk / Street address..." />
+        </div>
+        <div class="form-grid two-col">
+          <div class="field">
+            <label for="seller-opening-balance">Opening Balance (Rs)</label>
+            <input type="number" id="seller-opening-balance" class="control" step="1" value="0" />
+          </div>
+          <div class="field">
+            <label for="seller-credit-limit">Credit Limit (Rs)</label>
+            <input type="number" id="seller-credit-limit" class="control" min="0" step="500" value="50000" />
+          </div>
+        </div>
+        <label class="checkbox-row">
+          <input type="checkbox" id="seller-enforce-limit" />
+          <span>Restrict new Purchase Orders when Balance Due exceeds Credit Limit</span>
+        </label>
         <div class="portal-section">
           <div class="portal-section-title">Seller Portal Login (Optional)</div>
           <div class="form-grid two-col">
@@ -618,6 +837,7 @@
                 <th>City</th>
                 <th class="text-right">Default Disc.</th>
                 <th>Phone</th>
+                <th class="text-right">Receivables</th>
                 <th>Portal Login</th>
                 <th class="text-right">Actions</th>
               </tr>
@@ -648,6 +868,59 @@
           <button type="button" id="btn-modal-edit-record" class="btn btn-primary">Edit in Builder</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: RECORD PAYMENT RECEIVED ==================== -->
+  <div id="payment-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="payment-modal-title">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="payment-modal-title">Record Payment Received</h3>
+        <button type="button" class="icon-btn" data-close-modal="payment-modal" aria-label="Close">&times;</button>
+      </div>
+      <form id="payment-form" class="modal-body">
+        <input type="hidden" id="payment-seller-id" />
+        <div class="field">
+          <label for="payment-order-id">Apply to Invoice / Purchase Order (Optional)</label>
+          <select id="payment-order-id" class="control">
+            <option value="">General Account Payment (On Account)</option>
+          </select>
+        </div>
+        <div class="form-grid two-col">
+          <div class="field">
+            <label for="payment-date">Payment Date *</label>
+            <input type="date" id="payment-date" class="control" required />
+          </div>
+          <div class="field">
+            <label for="payment-amount">Amount Received (Rs) *</label>
+            <input type="number" id="payment-amount" class="control" min="1" step="1" required placeholder="e.g. 15000" />
+          </div>
+        </div>
+        <div class="form-grid two-col">
+          <div class="field">
+            <label for="payment-method">Payment Method</label>
+            <select id="payment-method" class="control">
+              <option value="Cash">Cash</option>
+              <option value="Bank Transfer">Bank Transfer</option>
+              <option value="Cheque">Cheque</option>
+              <option value="JazzCash / EasyPaisa">JazzCash / EasyPaisa</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="payment-receipt-no">Receipt / Ref #</label>
+            <input type="text" id="payment-receipt-no" class="control" placeholder="e.g. 301" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="payment-notes">Notes (Optional)</label>
+          <input type="text" id="payment-notes" class="control" placeholder="Bank name, cheque #, or remarks..." />
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="payment-modal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Payment</button>
+        </div>
+      </form>
     </div>
   </div>
 
@@ -723,6 +996,6 @@
   <!-- Toast Container -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="/app.js?v=20261127j"></script>
+  <script src="/app.js?v=20261127k"></script>
 </body>
 </html>

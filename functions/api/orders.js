@@ -1,9 +1,16 @@
 import {
   ensureBookStockSchema,
   ensurePurchaseOrderSchema,
+  ensureSellerFinanceSchema,
   json,
   requireAuth,
 } from '../../lib/auth.js';
+import {
+  addDaysISO,
+  enrichPurchaseOrderInvoice,
+  getSellersFinancialMap,
+  todayISO,
+} from '../../lib/finance.js';
 
 const ALLOWED_PUBLISHER = 'ibn al-arabi foundation';
 const MONTH_NAMES = [
@@ -22,7 +29,7 @@ const MONTH_NAMES = [
 ];
 
 function formatMonthLabelFromDate(isoDate) {
-  const m = /^(\d{4})-(\d{2})-\d{2}$/.exec(String(isoDate || '').trim());
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(isoDate || '').trim());
   if (m) {
     const year = Number(m[1]);
     const monthIdx = Number(m[2]) - 1;
@@ -33,18 +40,15 @@ function formatMonthLabelFromDate(isoDate) {
   return new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 }
 
-function todayISO() {
-  return new Date().toISOString().slice(0, 10);
-}
-
 async function fetchSingleOrder(db, orderId) {
   const order = await db
     .prepare(
       `SELECT
-         po.id, po.invoice_no, po.seller_id, po.order_date, po.status,
+         po.id, po.invoice_no, po.seller_id, po.order_date, po.due_date, po.status,
          po.grand_total, po.notes, po.linked_record_id, po.created_at,
          s.name AS seller_name, s.urdu_name AS seller_urdu_name,
-         s.city AS seller_city, s.phone AS seller_phone
+         s.city AS seller_city, s.phone AS seller_phone,
+         s.email AS seller_email, s.address AS seller_address
        FROM purchase_orders po
        JOIN sellers s ON s.id = po.seller_id
        WHERE po.id = ?`
@@ -54,21 +58,30 @@ async function fetchSingleOrder(db, orderId) {
 
   if (!order) return null;
 
-  const { results: items } = await db
-    .prepare(
-      `SELECT
-         poi.id, poi.order_id, poi.book_id, poi.quantity,
-         poi.unit_price, poi.discount_percent, poi.discounted_price, poi.line_total,
-         b.title, b.publisher, b.language, b.stock
-       FROM purchase_order_items poi
-       JOIN books b ON b.id = poi.book_id
-       WHERE poi.order_id = ?
-       ORDER BY poi.id ASC`
-    )
-    .bind(orderId)
-    .all();
+  const [{ results: items }, paidRow] = await Promise.all([
+    db
+      .prepare(
+        `SELECT
+           poi.id, poi.order_id, poi.book_id, poi.quantity,
+           poi.unit_price, poi.discount_percent, poi.discounted_price, poi.line_total,
+           b.title, b.publisher, b.language, b.stock
+         FROM purchase_order_items poi
+         JOIN books b ON b.id = poi.book_id
+         WHERE poi.order_id = ?
+         ORDER BY poi.id ASC`
+      )
+      .bind(orderId)
+      .all(),
+    db
+      .prepare(`SELECT COALESCE(SUM(amount), 0) AS paid FROM seller_payments WHERE order_id = ?`)
+      .bind(orderId)
+      .first(),
+  ]);
 
-  return { order, items: items || [] };
+  return {
+    order: enrichPurchaseOrderInvoice(order, paidRow?.paid || 0),
+    items: items || [],
+  };
 }
 
 export async function onRequestGet({ request, env }) {
@@ -78,6 +91,7 @@ export async function onRequestGet({ request, env }) {
     await Promise.all([
       ensureBookStockSchema(env.DB),
       ensurePurchaseOrderSchema(env.DB),
+      ensureSellerFinanceSchema(env.DB),
     ]);
 
     const url = new URL(request.url);
@@ -123,27 +137,43 @@ export async function onRequestGet({ request, env }) {
 
     const whereSql = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
 
-    const { results } = await env.DB.prepare(
-      `SELECT
-         po.id, po.invoice_no, po.seller_id, po.order_date, po.status,
-         po.grand_total, po.notes, po.linked_record_id, po.created_at,
-         s.name AS seller_name, s.urdu_name AS seller_urdu_name, s.city AS seller_city,
-         COALESCE(agg.total_quantity, 0) AS total_quantity,
-         COALESCE(agg.item_count, 0) AS item_count
-       FROM purchase_orders po
-       JOIN sellers s ON s.id = po.seller_id
-       LEFT JOIN (
-         SELECT order_id, SUM(quantity) AS total_quantity, COUNT(*) AS item_count
-         FROM purchase_order_items
-         GROUP BY order_id
-       ) agg ON agg.order_id = po.id
-       ${whereSql}
-       ORDER BY po.order_date DESC, po.id DESC`
-    )
-      .bind(...params)
-      .all();
+    const [{ results }, payAgg] = await Promise.all([
+      env.DB.prepare(
+        `SELECT
+           po.id, po.invoice_no, po.seller_id, po.order_date, po.due_date, po.status,
+           po.grand_total, po.notes, po.linked_record_id, po.created_at,
+           s.name AS seller_name, s.urdu_name AS seller_urdu_name, s.city AS seller_city,
+           COALESCE(agg.total_quantity, 0) AS total_quantity,
+           COALESCE(agg.item_count, 0) AS item_count
+         FROM purchase_orders po
+         JOIN sellers s ON s.id = po.seller_id
+         LEFT JOIN (
+           SELECT order_id, SUM(quantity) AS total_quantity, COUNT(*) AS item_count
+           FROM purchase_order_items
+           GROUP BY order_id
+         ) agg ON agg.order_id = po.id
+         ${whereSql}
+         ORDER BY po.order_date DESC, po.id DESC`
+      )
+        .bind(...params)
+        .all(),
+      env.DB.prepare(
+        `SELECT order_id, SUM(amount) AS paid
+         FROM seller_payments
+         WHERE order_id IS NOT NULL
+         GROUP BY order_id`
+      ).all(),
+    ]);
 
-    return json({ orders: results || [] });
+    const paidMap = new Map(
+      (payAgg.results || []).map((r) => [Number(r.order_id), Number(r.paid || 0)])
+    );
+    const today = todayISO();
+    const orders = (results || []).map((o) =>
+      enrichPurchaseOrderInvoice(o, paidMap.get(Number(o.id)) || 0, today)
+    );
+
+    return json({ orders });
   } catch (err) {
     return json({ error: 'Failed to load purchase orders', details: err.message }, 500);
   }
@@ -156,6 +186,7 @@ export async function onRequestPost({ request, env }) {
     await Promise.all([
       ensureBookStockSchema(env.DB),
       ensurePurchaseOrderSchema(env.DB),
+      ensureSellerFinanceSchema(env.DB),
     ]);
 
     const body = await request.json();
@@ -163,6 +194,7 @@ export async function onRequestPost({ request, env }) {
       auth.user.role === 'seller' ? Number(auth.user.seller_id) : Number(body.seller_id);
     const invoiceNo = String(body.invoice_no || '').trim();
     const orderDate = String(body.order_date || todayISO()).trim() || todayISO();
+    const dueDate = String(body.due_date || addDaysISO(orderDate, 90)).trim() || addDaysISO(orderDate, 90);
     const notes = String(body.notes || '').trim();
     const rawItems = Array.isArray(body.items) ? body.items : [];
 
@@ -177,12 +209,26 @@ export async function onRequestPost({ request, env }) {
     }
 
     const seller = await env.DB.prepare(
-      'SELECT id, name, default_discount FROM sellers WHERE id = ?'
+      'SELECT id, name, default_discount, credit_limit, enforce_credit_limit FROM sellers WHERE id = ?'
     )
       .bind(sellerId)
       .first();
     if (!seller) {
       return json({ error: 'Seller not found.' }, 404);
+    }
+
+    if (auth.user.role === 'seller' && seller.enforce_credit_limit === 1) {
+      const finMap = await getSellersFinancialMap(env.DB, sellerId);
+      const fin = finMap.get(sellerId);
+      const limit = Number(seller.credit_limit ?? 50000);
+      if (fin && fin.balance_due > limit) {
+        return json(
+          {
+            error: `Account balance (Rs ${fin.balance_due.toLocaleString('en-PK')}) exceeds the Rs ${limit.toLocaleString('en-PK')} limit. Please clear dues before creating a new purchase order.`,
+          },
+          403
+        );
+      }
     }
 
     const duplicate = await env.DB.prepare(
@@ -192,10 +238,7 @@ export async function onRequestPost({ request, env }) {
       .bind(sellerId, invoiceNo)
       .first();
     if (duplicate) {
-      return json(
-        { error: `Invoice No "${invoiceNo}" already exists for this seller.` },
-        409
-      );
+      return json({ error: `Invoice No "${invoiceNo}" already exists for this seller.` }, 409);
     }
 
     const pubRow = await env.DB.prepare(
@@ -212,7 +255,6 @@ export async function onRequestPost({ request, env }) {
       ? Math.min(100, Math.max(0, rawPubDisc))
       : 40;
 
-    // Aggregate quantities per book_id while preserving order
     const qtyByBook = new Map();
     for (const raw of rawItems) {
       const bookId = Number(raw.book_id);
@@ -269,10 +311,10 @@ export async function onRequestPost({ request, env }) {
     const grandTotal = computedItems.reduce((sum, item) => sum + item.line_total, 0);
 
     const insertOrder = await env.DB.prepare(
-      `INSERT INTO purchase_orders (invoice_no, seller_id, order_date, status, grand_total, notes)
-       VALUES (?, ?, ?, 'Pending', ?, ?)`
+      `INSERT INTO purchase_orders (invoice_no, seller_id, order_date, due_date, status, grand_total, notes)
+       VALUES (?, ?, ?, ?, 'Pending', ?, ?)`
     )
-      .bind(invoiceNo, sellerId, orderDate, grandTotal, notes)
+      .bind(invoiceNo, sellerId, orderDate, dueDate, grandTotal, notes)
       .run();
 
     const orderId = insertOrder.meta.last_row_id;
@@ -313,6 +355,7 @@ export async function onRequestPut({ request, env }) {
     await Promise.all([
       ensureBookStockSchema(env.DB),
       ensurePurchaseOrderSchema(env.DB),
+      ensureSellerFinanceSchema(env.DB),
     ]);
 
     const body = await request.json();
@@ -351,7 +394,6 @@ export async function onRequestPut({ request, env }) {
       return json({ ...updated, cancelled: true });
     }
 
-    // Approve & post to Seller Khata (Admin only)
     if (auth.user.role !== 'admin') {
       return json({ error: 'Admin access required to approve purchase orders.' }, 403);
     }

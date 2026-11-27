@@ -8,6 +8,11 @@ CREATE TABLE IF NOT EXISTS sellers (
   city TEXT NOT NULL DEFAULT '',
   default_discount REAL NOT NULL DEFAULT 25,
   phone TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
+  address TEXT NOT NULL DEFAULT '',
+  opening_balance INTEGER NOT NULL DEFAULT 0,
+  credit_limit INTEGER NOT NULL DEFAULT 50000,
+  enforce_credit_limit INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -82,12 +87,13 @@ CREATE TABLE IF NOT EXISTS sessions (
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
--- 7. Seller Purchase Orders (Ibn al-Arabi Foundation)
+-- 7. Seller Purchase Orders / Invoices (Ibn al-Arabi Foundation)
 CREATE TABLE IF NOT EXISTS purchase_orders (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   invoice_no TEXT NOT NULL,
   seller_id INTEGER NOT NULL,
   order_date TEXT NOT NULL,
+  due_date TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL DEFAULT 'Pending' CHECK (status IN ('Pending', 'Approved', 'Cancelled')),
   grand_total INTEGER NOT NULL DEFAULT 0,
   notes TEXT NOT NULL DEFAULT '',
@@ -111,6 +117,21 @@ CREATE TABLE IF NOT EXISTS purchase_order_items (
   FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE RESTRICT
 );
 
+-- 9. Payments Received from Sellers
+CREATE TABLE IF NOT EXISTS seller_payments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  seller_id INTEGER NOT NULL,
+  order_id INTEGER DEFAULT NULL,
+  receipt_no TEXT NOT NULL DEFAULT '',
+  payment_date TEXT NOT NULL,
+  amount INTEGER NOT NULL DEFAULT 0,
+  payment_method TEXT NOT NULL DEFAULT 'Cash',
+  notes TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE,
+  FOREIGN KEY (order_id) REFERENCES purchase_orders(id) ON DELETE SET NULL
+);
+
 -- Performance Indexes
 CREATE INDEX IF NOT EXISTS idx_books_active_title ON books(is_active, title);
 CREATE INDEX IF NOT EXISTS idx_books_publisher ON books(publisher);
@@ -124,6 +145,9 @@ CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_po_seller ON purchase_orders(seller_id);
 CREATE INDEX IF NOT EXISTS idx_po_date ON purchase_orders(order_date DESC);
 CREATE INDEX IF NOT EXISTS idx_po_items_order ON purchase_order_items(order_id);
+CREATE INDEX IF NOT EXISTS idx_payments_seller ON seller_payments(seller_id);
+CREATE INDEX IF NOT EXISTS idx_payments_date ON seller_payments(payment_date DESC);
+CREATE INDEX IF NOT EXISTS idx_payments_order ON seller_payments(order_id);
 
 -- ============================================================
 -- Sample Seed Data (Sellers, Urdu/Arabic/English Books & Ledgers)
