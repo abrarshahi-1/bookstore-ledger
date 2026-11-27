@@ -9,9 +9,10 @@ const state = {
   activeView: 'builder',
   sellers: [],
   books: [],
+  publishers: [],
   builder: {
     editingId: null,
-    rows: [], // { uid, book_id, publisher, title, language, copies, item_date, unit_price, discount_percent, discounted_price, line_total }
+    rows: [],
   },
   autocomplete: {
     matches: [],
@@ -23,12 +24,11 @@ const state = {
   ledgers: {
     records: [],
     sellerSummaries: [],
-    activeDetail: null, // { record, items }
+    activeDetail: null,
   },
 };
 
 // -------------------- Utilities --------------------
-
 function escapeHtml(str) {
   return String(str ?? '')
     .replace(/&/g, '&amp;')
@@ -41,6 +41,13 @@ function escapeHtml(str) {
 function formatRs(amount) {
   const num = Math.round(Number(amount) || 0);
   return `Rs ${num.toLocaleString('en-PK')}`;
+}
+
+function formatDiscount(val) {
+  if (val === null || val === undefined || val === '') return '—';
+  const num = Number(val);
+  if (!Number.isFinite(num)) return '—';
+  return `${num}%`;
 }
 
 function todayISO() {
@@ -58,9 +65,7 @@ function currentMonthLabel() {
 function getTextFormatting(text, languageHint = '') {
   const str = String(text || '');
   const isRtl = RTL_REGEX.test(str);
-  if (!isRtl) {
-    return { dir: 'ltr', cls: '' };
-  }
+  if (!isRtl) return { dir: 'ltr', cls: '' };
   if (languageHint === 'ar' && !URDU_REGEX.test(str)) {
     return { dir: 'rtl', cls: 'font-arabic' };
   }
@@ -89,9 +94,7 @@ function showToast(message, type = 'default') {
   el.className = `toast ${type}`;
   el.textContent = message;
   container.appendChild(el);
-  setTimeout(() => {
-    el.remove();
-  }, 3600);
+  setTimeout(() => el.remove(), 3600);
 }
 
 async function apiFetch(url, options = {}) {
@@ -106,8 +109,15 @@ async function apiFetch(url, options = {}) {
   return data;
 }
 
-// -------------------- Navigation --------------------
+function getPublisherDiscountByName(publisherName) {
+  const key = String(publisherName || '').trim().toLowerCase();
+  if (!key) return null;
+  const found = state.publishers.find((p) => p.name.trim().toLowerCase() === key);
+  if (!found || found.default_discount === null || found.default_discount === undefined) return null;
+  return Number(found.default_discount);
+}
 
+// -------------------- Navigation --------------------
 function switchView(viewName, updateHash = true) {
   const valid = ['builder', 'catalog', 'ledgers'];
   const target = valid.includes(viewName) ? viewName : 'builder';
@@ -147,11 +157,16 @@ function resolveInitialView() {
 }
 
 // -------------------- Data Loading --------------------
-
 async function loadSellers() {
   const data = await apiFetch('/api/sellers');
   state.sellers = data.sellers || [];
   renderSellerDropdowns();
+}
+
+async function loadPublishers() {
+  const data = await apiFetch('/api/publishers');
+  state.publishers = data.publishers || [];
+  renderPublisherDatalist();
 }
 
 async function loadBooks() {
@@ -178,8 +193,95 @@ async function loadLedgers() {
   renderLedgersTable();
 }
 
-// -------------------- Seller Helpers & Modals --------------------
+// -------------------- Publisher Discounts Modal --------------------
+function renderPublisherDatalist() {
+  const dl = document.getElementById('publisher-datalist');
+  if (!dl) return;
+  dl.innerHTML = state.publishers
+    .map((p) => `<option value="${escapeHtml(p.name)}"></option>`)
+    .join('');
+}
 
+async function openPublisherDiscountsModal() {
+  const modal = document.getElementById('publisher-discounts-modal');
+  const tbody = document.getElementById('publisher-discounts-tbody');
+  tbody.innerHTML = '<tr class="empty-row"><td colspan="3">Loading publishers...</td></tr>';
+  modal.classList.remove('hidden');
+
+  try {
+    await loadPublishers();
+    if (!state.publishers.length) {
+      tbody.innerHTML =
+        '<tr class="empty-row"><td colspan="3">No publishers found yet. Add a publisher to a book first.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = state.publishers
+      .map((p) => {
+        const fmt = getTextFormatting(p.name);
+        const discVal =
+          p.default_discount !== null && p.default_discount !== undefined ? p.default_discount : '';
+        return `
+          <tr data-pub-name="${escapeHtml(p.name)}">
+            <td dir="${fmt.dir}" class="${fmt.cls}"><strong>${escapeHtml(p.name)}</strong></td>
+            <td class="num-cell">${Number(p.book_count || 0)}</td>
+            <td class="text-right">
+              <input
+                type="number"
+                class="control control-inline control-num"
+                style="width: 96px;"
+                min="0"
+                max="100"
+                step="0.5"
+                placeholder="Default"
+                data-pub-discount-input
+                value="${discVal}"
+              />
+            </td>
+          </tr>
+        `;
+      })
+      .join('');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function saveAllPublisherDiscounts() {
+  const rows = document.querySelectorAll('#publisher-discounts-tbody tr[data-pub-name]');
+  if (!rows.length) return;
+
+  const payload = [];
+  rows.forEach((tr) => {
+    const name = tr.dataset.pubName;
+    const raw = tr.querySelector('[data-pub-discount-input]').value.trim();
+    payload.push({
+      name,
+      default_discount: raw === '' ? null : Number(raw),
+    });
+  });
+
+  const btn = document.getElementById('btn-save-publisher-discounts');
+  btn.disabled = true;
+  btn.textContent = 'Saving...';
+
+  try {
+    await apiFetch('/api/publishers', {
+      method: 'PUT',
+      body: JSON.stringify({ publishers: payload }),
+    });
+    await Promise.all([loadPublishers(), loadBooks()]);
+    document.getElementById('publisher-discounts-modal').classList.add('hidden');
+    showToast('Publisher discounts updated across catalog.', 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Save All Discounts';
+  }
+}
+
+// -------------------- Seller Helpers & Modals --------------------
 function getSelectedBuilderSeller() {
   const id = Number(document.getElementById('builder-seller').value);
   return state.sellers.find((s) => s.id === id) || null;
@@ -235,7 +337,6 @@ function openSellerModal(seller = null) {
   document.getElementById('seller-city').value = seller ? seller.city : '';
   document.getElementById('seller-discount').value = seller ? seller.default_discount : 25;
   document.getElementById('seller-phone').value = seller ? seller.phone : '';
-
   document.getElementById('seller-modal').classList.remove('hidden');
   document.getElementById('seller-name').focus();
 }
@@ -270,19 +371,28 @@ function renderManageSellersModal() {
 }
 
 // -------------------- View 1: Monthly Record Builder --------------------
-
 function createRowFromBook(book, overrides = {}) {
   const seller = getSelectedBuilderSeller();
+  const hasPubDiscount =
+    book.publisher_discount !== null && book.publisher_discount !== undefined;
+
   const defaultDisc =
     overrides.discount_percent !== undefined
       ? Number(overrides.discount_percent)
+      : hasPubDiscount
+      ? Number(book.publisher_discount)
       : seller
       ? Number(seller.default_discount)
       : 25;
+
   const unitPrice =
-    overrides.unit_price !== undefined ? Math.round(Number(overrides.unit_price)) : Math.round(Number(book.retail_price) || 0);
-  const copies = overrides.copies !== undefined ? Math.max(1, Math.round(Number(overrides.copies))) : 1;
-  const itemDate = overrides.item_date || document.getElementById('builder-date').value || todayISO();
+    overrides.unit_price !== undefined
+      ? Math.round(Number(overrides.unit_price))
+      : Math.round(Number(book.retail_price) || 0);
+  const copies =
+    overrides.copies !== undefined ? Math.max(1, Math.round(Number(overrides.copies))) : 1;
+  const itemDate =
+    overrides.item_date || document.getElementById('builder-date').value || todayISO();
   const discountedPrice = calcDiscountPrice(unitPrice, defaultDisc);
 
   return {
@@ -332,7 +442,6 @@ function updateBuilderTotals() {
 
 function renderBuilderTable() {
   const tbody = document.getElementById('builder-tbody');
-
   if (!state.builder.rows.length) {
     tbody.innerHTML = `
       <tr class="empty-row">
@@ -347,59 +456,27 @@ function renderBuilderTable() {
     .map((row, idx) => {
       const pubFmt = getTextFormatting(row.publisher, row.language);
       const titleFmt = getTextFormatting(row.title, row.language);
-
       return `
         <tr data-uid="${row.uid}">
           <td class="col-num">${idx + 1}</td>
           <td dir="${pubFmt.dir}" class="${pubFmt.cls}">${escapeHtml(row.publisher || '—')}</td>
           <td dir="${titleFmt.dir}" class="${titleFmt.cls}"><strong>${escapeHtml(row.title)}</strong></td>
           <td class="col-copies">
-            <input
-              type="number"
-              class="control control-inline control-num"
-              style="width: 68px;"
-              min="1"
-              step="1"
-              data-field="copies"
-              value="${row.copies}"
-            />
+            <input type="number" class="control control-inline control-num" style="width: 68px;" min="1" step="1" data-field="copies" value="${row.copies}" />
           </td>
           <td class="col-date">
-            <input
-              type="date"
-              class="control control-inline control-date"
-              data-field="item_date"
-              value="${escapeHtml(row.item_date)}"
-            />
+            <input type="date" class="control control-inline control-date" data-field="item_date" value="${escapeHtml(row.item_date)}" />
           </td>
           <td class="col-price">
-            <input
-              type="number"
-              class="control control-inline control-num"
-              min="0"
-              step="1"
-              data-field="unit_price"
-              value="${row.unit_price}"
-            />
+            <input type="number" class="control control-inline control-num" min="0" step="1" data-field="unit_price" value="${row.unit_price}" />
           </td>
           <td class="col-disc">
-            <input
-              type="number"
-              class="control control-inline control-num"
-              style="width: 72px;"
-              min="0"
-              max="100"
-              step="0.5"
-              data-field="discount_percent"
-              value="${row.discount_percent}"
-            />
+            <input type="number" class="control control-inline control-num" style="width: 72px;" min="0" max="100" step="0.5" data-field="discount_percent" value="${row.discount_percent}" />
           </td>
           <td class="num-cell" data-cell="discounted_price">${formatRs(row.discounted_price)}</td>
           <td class="num-cell" data-cell="line_total"><strong>${formatRs(row.line_total)}</strong></td>
           <td class="col-remove">
-            <button type="button" class="icon-btn btn-remove-row" data-remove-uid="${row.uid}" title="Remove row" aria-label="Remove row">
-              &times;
-            </button>
+            <button type="button" class="icon-btn btn-remove-row" data-remove-uid="${row.uid}" title="Remove row" aria-label="Remove row">&times;</button>
           </td>
         </tr>
       `;
@@ -458,7 +535,6 @@ function loadRecordIntoBuilder(record, items) {
 }
 
 // -------------------- Autocomplete Book Selector --------------------
-
 function closeAutocomplete() {
   state.autocomplete.matches = [];
   state.autocomplete.activeIndex = -1;
@@ -468,7 +544,6 @@ function closeAutocomplete() {
 function renderAutocomplete(query) {
   const listEl = document.getElementById('book-autocomplete-list');
   const q = query.trim().toLowerCase();
-
   if (!q) {
     closeAutocomplete();
     return;
@@ -489,9 +564,7 @@ function renderAutocomplete(query) {
     listEl.innerHTML = `
       <div class="ac-empty">
         <span>No matching book found for "<strong>${escapeHtml(query)}</strong>".</span>
-        <button type="button" class="btn btn-secondary btn-sm" id="btn-ac-quick-add">
-          + Add to Catalog
-        </button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-ac-quick-add">+ Add to Catalog</button>
       </div>
     `;
     listEl.classList.remove('hidden');
@@ -511,6 +584,10 @@ function renderAutocomplete(query) {
     .map((book, index) => {
       const titleFmt = getTextFormatting(book.title, book.language);
       const pubFmt = getTextFormatting(book.publisher, book.language);
+      const discBadge =
+        book.publisher_discount !== null && book.publisher_discount !== undefined
+          ? `<span class="badge">${book.publisher_discount}% off</span>`
+          : '';
       return `
         <div class="ac-item ${index === 0 ? 'active' : ''}" data-ac-index="${index}" role="option">
           <div class="ac-main">
@@ -518,6 +595,7 @@ function renderAutocomplete(query) {
             <div class="ac-publisher ${pubFmt.cls}" dir="${pubFmt.dir}">${escapeHtml(book.publisher || 'Unknown Publisher')}</div>
           </div>
           <div class="ac-meta">
+            ${discBadge}
             <span class="badge badge-${book.language}">${book.language.toUpperCase()}</span>
             <span class="ac-price">${formatRs(book.retail_price)}</span>
           </div>
@@ -534,7 +612,6 @@ function highlightAutocomplete(nextIndex) {
   if (!matches.length) return;
   const bounded = (nextIndex + matches.length) % matches.length;
   state.autocomplete.activeIndex = bounded;
-
   const items = document.querySelectorAll('#book-autocomplete-list .ac-item');
   items.forEach((el, idx) => {
     const active = idx === bounded;
@@ -544,7 +621,6 @@ function highlightAutocomplete(nextIndex) {
 }
 
 // -------------------- Save, Print A4 & Export CSV --------------------
-
 async function saveBuilderRecord() {
   const sellerId = Number(document.getElementById('builder-seller').value);
   const monthLabel = document.getElementById('builder-month').value.trim();
@@ -552,22 +628,10 @@ async function saveBuilderRecord() {
   const recordType = document.getElementById('builder-type').value;
   const notes = document.getElementById('builder-notes').value.trim();
 
-  if (!sellerId) {
-    showToast('Please select a seller first.', 'error');
-    return;
-  }
-  if (!monthLabel) {
-    showToast('Please enter a Month / Period (e.g., November 2026).', 'error');
-    return;
-  }
-  if (!recordDate) {
-    showToast('Please select a date.', 'error');
-    return;
-  }
-  if (!state.builder.rows.length) {
-    showToast('Add at least one book before saving.', 'error');
-    return;
-  }
+  if (!sellerId) return showToast('Please select a seller first.', 'error');
+  if (!monthLabel) return showToast('Please enter a Month / Period (e.g., November 2026).', 'error');
+  if (!recordDate) return showToast('Please select a date.', 'error');
+  if (!state.builder.rows.length) return showToast('Add at least one book before saving.', 'error');
 
   const saveBtn = document.getElementById('btn-save-record');
   const prevLabel = saveBtn.textContent;
@@ -603,7 +667,9 @@ async function saveBuilderRecord() {
     saveBtn.textContent = 'Update Monthly Record';
 
     showToast(
-      res.updated ? `Record #${res.record.id} updated successfully.` : `Record #${res.record.id} saved successfully.`,
+      res.updated
+        ? `Record #${res.record.id} updated successfully.`
+        : `Record #${res.record.id} saved successfully.`,
       'success'
     );
   } catch (err) {
@@ -655,7 +721,6 @@ function printInvoice(invoiceData) {
       grandTotal += Number(item.line_total) || 0;
       const pubFmt = getTextFormatting(item.publisher, item.language);
       const titleFmt = getTextFormatting(item.title, item.language);
-
       return `
         <tr>
           <td class="center">${i + 1}</td>
@@ -677,14 +742,8 @@ function printInvoice(invoiceData) {
     <div class="inv-header">
       <div>
         <div class="inv-seller-en">${escapeHtml(invoiceData.seller_name)}</div>
-        ${
-          invoiceData.seller_urdu_name
-            ? `<div class="inv-seller-ur" dir="rtl">${escapeHtml(invoiceData.seller_urdu_name)}</div>`
-            : ''
-        }
-        <div style="font-size: 9.5pt; color: #333; margin-top: 2px;">
-          ${[invoiceData.seller_city, invoiceData.seller_phone].filter(Boolean).map(escapeHtml).join(' | ')}
-        </div>
+        ${invoiceData.seller_urdu_name ? `<div class="inv-seller-ur" dir="rtl">${escapeHtml(invoiceData.seller_urdu_name)}</div>` : ''}
+        <div style="font-size: 9.5pt; color: #333; margin-top: 2px;">${[invoiceData.seller_city, invoiceData.seller_phone].filter(Boolean).map(escapeHtml).join(' | ')}</div>
       </div>
       <div class="inv-meta">
         <div class="inv-type-badge">${escapeHtml(invoiceData.record_type)}</div>
@@ -708,9 +767,7 @@ function printInvoice(invoiceData) {
           <th class="num" style="width: 86px;">Total Price</th>
         </tr>
       </thead>
-      <tbody>
-        ${rowsHtml}
-      </tbody>
+      <tbody>${rowsHtml}</tbody>
       <tfoot>
         <tr class="inv-total-row">
           <td colspan="3" style="text-align: right;">GRAND TOTAL</td>
@@ -720,13 +777,7 @@ function printInvoice(invoiceData) {
         </tr>
       </tfoot>
     </table>
-
-    ${
-      invoiceData.notes
-        ? `<div class="inv-notes"><strong>Notes:</strong> ${escapeHtml(invoiceData.notes)}</div>`
-        : ''
-    }
-
+    ${invoiceData.notes ? `<div class="inv-notes"><strong>Notes:</strong> ${escapeHtml(invoiceData.notes)}</div>` : ''}
     <div class="inv-signatures">
       <div class="inv-sig-box">Prepared By / Store Signature</div>
       <div class="inv-sig-box">Received / Verified By (${escapeHtml(invoiceData.seller_name)})</div>
@@ -777,7 +828,6 @@ function exportRecordCsv(invoiceData) {
 
   lines.push(['', '', 'TOTAL', totalCopies, '', '', '', '', grandTotal]);
 
-  // UTF-8 BOM ensures Excel renders Urdu & Arabic cleanly
   const csvContent = '\uFEFF' + lines.map((row) => row.map(csvCell).join(',')).join('\r\n');
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
@@ -793,7 +843,6 @@ function exportRecordCsv(invoiceData) {
 }
 
 // -------------------- View 2: Master Book Catalog --------------------
-
 function renderCatalogTable() {
   const tbody = document.getElementById('catalog-tbody');
   const search = document.getElementById('catalog-search').value.trim().toLowerCase();
@@ -815,15 +864,21 @@ function renderCatalogTable() {
     `Showing ${filtered.length} of ${state.books.length} active titles`;
 
   if (!filtered.length) {
-    tbody.innerHTML = '<tr class="empty-row"><td colspan="6">No books match your search criteria.</td></tr>';
+    tbody.innerHTML =
+      '<tr class="empty-row"><td colspan="7">No books match your search criteria.</td></tr>';
     return;
   }
 
   tbody.innerHTML = filtered
     .map((book, idx) => {
+      const titleFmt = getTextFormatting(book.title, book.language);
+      const pubFmt = getTextFormatting(book.publisher, book.language);
+
       if (state.catalog.editingBookId === book.id) {
-        const titleFmt = getTextFormatting(book.title, book.language);
-        const pubFmt = getTextFormatting(book.publisher, book.language);
+        const discVal =
+          book.publisher_discount !== null && book.publisher_discount !== undefined
+            ? book.publisher_discount
+            : '';
         return `
           <tr data-edit-book-row="${book.id}">
             <td class="col-num">${idx + 1}</td>
@@ -831,7 +886,21 @@ function renderCatalogTable() {
               <input type="text" class="control control-inline ${titleFmt.cls}" dir="${titleFmt.dir}" data-edit-field="title" value="${escapeHtml(book.title)}" />
             </td>
             <td>
-              <input type="text" class="control control-inline ${pubFmt.cls}" dir="${pubFmt.dir}" data-edit-field="publisher" value="${escapeHtml(book.publisher || '')}" />
+              <input type="text" class="control control-inline ${pubFmt.cls}" dir="${pubFmt.dir}" list="publisher-datalist" data-edit-field="publisher" value="${escapeHtml(book.publisher || '')}" />
+            </td>
+            <td class="text-right">
+              <input
+                type="number"
+                class="control control-inline control-num"
+                style="width: 82px;"
+                min="0"
+                max="100"
+                step="0.5"
+                placeholder="Pub %"
+                title="Applies to all books by this publisher"
+                data-edit-field="publisher_discount"
+                value="${discVal}"
+              />
             </td>
             <td>
               <select class="control control-inline" data-edit-field="language">
@@ -841,7 +910,7 @@ function renderCatalogTable() {
               </select>
             </td>
             <td class="text-right">
-              <input type="number" class="control control-inline control-num" style="width: 110px;" min="0" step="1" data-edit-field="retail_price" value="${book.retail_price}" />
+              <input type="number" class="control control-inline control-num" style="width: 105px;" min="0" step="1" data-edit-field="retail_price" value="${book.retail_price}" />
             </td>
             <td class="text-right">
               <div class="row-actions">
@@ -853,14 +922,15 @@ function renderCatalogTable() {
         `;
       }
 
-      const titleFmt = getTextFormatting(book.title, book.language);
-      const pubFmt = getTextFormatting(book.publisher, book.language);
-
+      const discDisplay = book.publisher ? formatDiscount(book.publisher_discount) : '—';
       return `
         <tr>
           <td class="col-num">${idx + 1}</td>
           <td dir="${titleFmt.dir}" class="${titleFmt.cls}"><strong>${escapeHtml(book.title)}</strong></td>
           <td dir="${pubFmt.dir}" class="${pubFmt.cls}">${escapeHtml(book.publisher || '—')}</td>
+          <td class="num-cell" title="${book.publisher ? 'Publisher-level discount' : 'Assign a publisher to set a publisher discount'}">
+            ${book.publisher && book.publisher_discount !== null && book.publisher_discount !== undefined ? `<span class="badge">${discDisplay}</span>` : `<span class="muted">${discDisplay}</span>`}
+          </td>
           <td><span class="badge badge-${book.language}">${book.language.toUpperCase()}</span></td>
           <td class="num-cell">${formatRs(book.retail_price)}</td>
           <td class="text-right">
@@ -875,7 +945,7 @@ function renderCatalogTable() {
     .join('');
 }
 
-// RFC-4180 Compliant CSV Parser supporting Urdu/Arabic & quoted commas
+// RFC-4180 Compliant CSV Parser
 function parseCsvText(text) {
   const clean = text.replace(/^\uFEFF/, '');
   const rows = [];
@@ -932,10 +1002,9 @@ async function handleBulkCsvFile(file) {
       return;
     }
 
-    // Detect header row
     const firstLower = parsed[0].map((c) => c.toLowerCase());
     const hasHeader =
-      firstLower.some((c) => c.includes('title')) ||
+      firstLower.some((c) => c.includes('title') || c.includes('book')) ||
       firstLower.some((c) => c.includes('publisher')) ||
       firstLower.some((c) => c.includes('price'));
 
@@ -943,62 +1012,67 @@ async function handleBulkCsvFile(file) {
     let idxTitle = 1;
     let idxPrice = 2;
     let idxLang = 3;
+    let idxDiscount = -1;
     let startRow = 0;
 
     if (hasHeader) {
       startRow = 1;
       const findCol = (keywords, fallback) => {
-        const found = firstLower.findIndex((h) => keywords.some((k) => h.includes(k)));
-        return found >= 0 ? found : fallback;
+        const i = firstLower.findIndex((h) => keywords.some((k) => h.includes(k)));
+        return i >= 0 ? i : fallback;
       };
-      idxPublisher = findCol(['publisher', 'pub', 'press'], 0);
+      idxPublisher = findCol(['publisher', 'pub'], 0);
       idxTitle = findCol(['title', 'book', 'name'], 1);
-      idxPrice = findCol(['price', 'retail', 'rs', 'rate'], 2);
-      idxLang = findCol(['lang', 'language'], 3);
+      idxPrice = findCol(['price', 'retail', 'rs'], 2);
+      idxLang = findCol(['lang'], 3);
+      idxDiscount = findCol(['discount', 'disc'], -1);
     }
 
     const booksPayload = [];
     for (let i = startRow; i < parsed.length; i++) {
-      const r = parsed[i];
-      const title = (r[idxTitle] || '').trim();
+      const cols = parsed[i];
+      const title = (cols[idxTitle] || '').trim();
       if (!title) continue;
-      booksPayload.push({
-        publisher: (r[idxPublisher] || '').trim(),
+      const item = {
+        publisher: (cols[idxPublisher] || '').trim(),
         title,
-        retail_price: (r[idxPrice] || '0').trim(),
-        language: (r[idxLang] || '').trim(),
-      });
+        price: cols[idxPrice] ?? 0,
+        language: (cols[idxLang] || '').trim(),
+      };
+      if (idxDiscount >= 0 && cols[idxDiscount] !== undefined && cols[idxDiscount] !== '') {
+        item.publisher_discount = cols[idxDiscount];
+      }
+      booksPayload.push(item);
     }
 
     if (!booksPayload.length) {
-      showToast('No valid book rows found in CSV.', 'error');
+      showToast('No valid book rows detected in CSV.', 'error');
       return;
     }
-
-    statusEl.textContent = `Importing ${booksPayload.length} books...`;
-    statusEl.classList.remove('hidden');
 
     const res = await apiFetch('/api/books/bulk', {
       method: 'POST',
       body: JSON.stringify({ books: booksPayload }),
     });
 
-    statusEl.textContent = `CSV Import Complete: ${res.inserted} new book(s) added, ${res.updated} existing price(s) updated${res.skipped ? `, ${res.skipped} skipped` : ''}.`;
-    await loadBooks();
-    showToast(`Imported ${res.total} books successfully.`, 'success');
+    statusEl.textContent = `CSV Import Complete: ${res.inserted} new book(s) added, ${res.updated} existing price(s) updated.`;
+    statusEl.classList.remove('hidden');
+    await Promise.all([loadPublishers(), loadBooks()]);
+    showToast('Bulk CSV import completed.', 'success');
   } catch (err) {
-    statusEl.classList.add('hidden');
     showToast(err.message, 'error');
   }
 }
 
 function downloadSampleCsv() {
-  const sample =
-    '\uFEFFPublisher,Title,Price,Language\r\n' +
-    '"سنگِ میل پبلیکیشنز","پیرِ کامل",1850,ur\r\n' +
-    '"دارالسلام","تفسیر السعدی",3400,ar\r\n' +
-    '"Oxford University Press","The Murder of History",1750,en\r\n';
-  const blob = new Blob([sample], { type: 'text/csv;charset=utf-8;' });
+  const sample = [
+    ['Publisher', 'Title', 'Price', 'Language', 'Discount'],
+    ['Suhail Academy', 'A Complete Guide to Understanding Islam', '1600', 'en', '35'],
+    ['Mushtaq Book Corner', 'انسان کامل — Insan-e-Kamil', '600', 'ur', '40'],
+    ['Darussalam', 'رياض الصالحين', '1900', 'ar', '30'],
+  ];
+  const content = '\uFEFF' + sample.map((r) => r.map(csvCell).join(',')).join('\r\n');
+  const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -1010,10 +1084,9 @@ function downloadSampleCsv() {
 }
 
 // -------------------- View 3: Seller Ledgers & History --------------------
-
 function renderSellerSummaries() {
   const grid = document.getElementById('seller-summary-grid');
-  const activeSellerFilter = document.getElementById('ledger-seller-filter').value;
+  const activeSeller = document.getElementById('ledger-seller-filter').value;
 
   if (!state.ledgers.sellerSummaries.length) {
     grid.innerHTML = '';
@@ -1023,28 +1096,24 @@ function renderSellerSummaries() {
   grid.innerHTML = state.ledgers.sellerSummaries
     .map((s) => {
       const urFmt = getTextFormatting(s.seller_urdu_name, 'ur');
-      const isSelected = String(s.seller_id) === String(activeSellerFilter);
+      const isSelected = String(activeSeller) === String(s.seller_id);
       return `
         <div class="summary-card ${isSelected ? 'selected' : ''}" data-summary-seller="${s.seller_id}">
           <div class="summary-card-head">
             <div>
               <div class="summary-seller-en">${escapeHtml(s.seller_name)}</div>
-              ${
-                s.seller_urdu_name
-                  ? `<div class="summary-seller-ur ${urFmt.cls}" dir="${urFmt.dir}">${escapeHtml(s.seller_urdu_name)}</div>`
-                  : ''
-              }
+              ${s.seller_urdu_name ? `<div class="summary-seller-ur ${urFmt.cls}" dir="${urFmt.dir}">${escapeHtml(s.seller_urdu_name)}</div>` : ''}
             </div>
             ${s.seller_city ? `<span class="badge">${escapeHtml(s.seller_city)}</span>` : ''}
           </div>
           <div class="summary-metrics">
             <div>
-              <div class="metric-label">Books</div>
-              <div class="metric-val">${Number(s.total_copies || 0).toLocaleString('en-PK')}</div>
-            </div>
-            <div>
               <div class="metric-label">Batches</div>
               <div class="metric-val">${Number(s.batch_count || 0)}</div>
+            </div>
+            <div>
+              <div class="metric-label">Copies</div>
+              <div class="metric-val">${Number(s.total_copies || 0).toLocaleString('en-PK')}</div>
             </div>
             <div>
               <div class="metric-label">Total Value</div>
@@ -1059,41 +1128,31 @@ function renderSellerSummaries() {
 
 function renderLedgersTable() {
   const tbody = document.getElementById('ledgers-tbody');
-
   if (!state.ledgers.records.length) {
-    tbody.innerHTML = '<tr class="empty-row"><td colspan="8">No saved monthly records match your filters.</td></tr>';
+    tbody.innerHTML =
+      '<tr class="empty-row"><td colspan="8">No saved monthly records match your current filters.</td></tr>';
     return;
   }
 
   tbody.innerHTML = state.ledgers.records
-    .map((rec) => {
-      const isSale = rec.record_type.toLowerCase() === 'sale';
-      const urFmt = getTextFormatting(rec.seller_urdu_name, 'ur');
+    .map((r) => {
+      const isSale = r.record_type.toLowerCase() === 'sale';
       return `
-        <tr class="clickable-row" data-open-record="${rec.id}">
-          <td class="num">#${rec.id}</td>
-          <td class="num">${escapeHtml(rec.record_date)}</td>
+        <tr class="clickable-row" data-open-record="${r.id}">
+          <td class="num"><strong>#${r.id}</strong></td>
+          <td class="num">${escapeHtml(r.record_date)}</td>
           <td>
-            <div><strong>${escapeHtml(rec.seller_name)}</strong></div>
-            ${
-              rec.seller_urdu_name
-                ? `<div class="muted ${urFmt.cls}" dir="${urFmt.dir}" style="font-size: 12.5px;">${escapeHtml(rec.seller_urdu_name)}</div>`
-                : ''
-            }
+            <strong>${escapeHtml(r.seller_name)}</strong>
+            ${r.seller_urdu_name ? `<div class="muted font-urdu" dir="rtl" style="font-size:12.5px; line-height:1.7;">${escapeHtml(r.seller_urdu_name)}</div>` : ''}
           </td>
-          <td>${escapeHtml(rec.month_label)}</td>
-          <td>
-            <span class="badge ${isSale ? 'badge-sale' : 'badge-exchange'}">
-              ${escapeHtml(rec.record_type)}
-            </span>
-          </td>
-          <td class="num-cell">${Number(rec.total_copies || 0).toLocaleString('en-PK')}</td>
-          <td class="num-cell"><strong>${formatRs(rec.grand_total)}</strong></td>
+          <td>${escapeHtml(r.month_label)}</td>
+          <td><span class="badge ${isSale ? 'badge-sale' : 'badge-exchange'}">${escapeHtml(r.record_type)}</span></td>
+          <td class="num-cell">${Number(r.total_copies || 0).toLocaleString('en-PK')}</td>
+          <td class="num-cell"><strong>${formatRs(r.grand_total)}</strong></td>
           <td class="text-right">
             <div class="row-actions">
-              <button type="button" class="btn btn-secondary btn-sm" data-view-record="${rec.id}">View</button>
-              <button type="button" class="btn btn-secondary btn-sm" data-edit-record="${rec.id}">Edit</button>
-              <button type="button" class="btn btn-danger-outline btn-sm" data-delete-record="${rec.id}">Delete</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-view-record="${r.id}">View</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-print-record="${r.id}">Print</button>
             </div>
           </td>
         </tr>
@@ -1108,8 +1167,7 @@ async function openRecordDetailModal(recordId) {
     state.ledgers.activeDetail = data;
     const { record, items } = data;
 
-    document.getElementById('record-modal-title').textContent =
-      `Record #${record.id} — ${record.seller_name}`;
+    document.getElementById('record-modal-title').textContent = `Ledger #${record.id} — ${record.seller_name}`;
     document.getElementById('record-modal-subtitle').textContent =
       `${record.month_label} • ${record.record_date} • ${record.record_type}`;
 
@@ -1135,50 +1193,34 @@ async function openRecordDetailModal(recordId) {
       })
       .join('');
 
-    const urHeader = record.seller_urdu_name
-      ? `<div class="font-urdu" dir="rtl" style="font-size: 16px;">${escapeHtml(record.seller_urdu_name)}</div>`
-      : '';
-
     document.getElementById('record-modal-body').innerHTML = `
-      <div style="display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
-        <div>
-          ${urHeader}
-          <div class="muted">${[record.seller_city, record.seller_phone].filter(Boolean).map(escapeHtml).join(' • ')}</div>
-        </div>
-        <div class="text-right">
-          <div class="muted">Grand Total</div>
-          <div style="font-size: 20px; font-weight: 700; color: var(--primary);">${formatRs(record.grand_total)}</div>
-        </div>
-      </div>
-
-      <div class="table-responsive" style="border: 1px solid var(--border); border-radius: 6px;">
+      ${record.notes ? `<div class="status-banner" style="background: var(--surface-subtle); border-color: var(--border); color: var(--text);"><strong>Notes:</strong> ${escapeHtml(record.notes)}</div>` : ''}
+      <div class="table-responsive">
         <table class="ledger-table">
           <thead>
             <tr>
               <th class="col-num">#</th>
               <th>Publisher</th>
               <th>Title</th>
-              <th class="col-copies">Copies</th>
+              <th class="text-right">Copies</th>
               <th>Date</th>
-              <th class="col-price">Price</th>
-              <th class="col-disc">Disc %</th>
-              <th class="col-disc-price">Disc. Price</th>
-              <th class="col-total">Total Price</th>
+              <th class="text-right">Price</th>
+              <th class="text-right">Disc %</th>
+              <th class="text-right">Net Price</th>
+              <th class="text-right">Total</th>
             </tr>
           </thead>
           <tbody>${rowsHtml}</tbody>
           <tfoot>
             <tr class="total-row">
               <td colspan="3" class="text-right"><strong>Total</strong></td>
-              <td class="num-cell"><strong>${totalCopies}</strong></td>
+              <td class="num-cell"><strong>${totalCopies.toLocaleString('en-PK')}</strong></td>
               <td colspan="4"></td>
               <td class="num-cell grand-total-cell"><strong>${formatRs(record.grand_total)}</strong></td>
             </tr>
           </tfoot>
         </table>
       </div>
-
-      ${record.notes ? `<div class="muted"><strong>Notes:</strong> ${escapeHtml(record.notes)}</div>` : ''}
     `;
 
     document.getElementById('record-modal').classList.remove('hidden');
@@ -1187,82 +1229,89 @@ async function openRecordDetailModal(recordId) {
   }
 }
 
-async function deleteRecordById(recordId) {
-  if (!confirm(`Delete Monthly Record #${recordId}? This cannot be undone.`)) return;
-  try {
-    await apiFetch(`/api/records?id=${recordId}`, { method: 'DELETE' });
-    if (state.builder.editingId === Number(recordId)) {
-      resetBuilderToNew();
-    }
-    document.getElementById('record-modal').classList.add('hidden');
-    showToast(`Record #${recordId} deleted.`, 'success');
-    await loadLedgers();
-  } catch (err) {
-    showToast(err.message, 'error');
-  }
+function buildInvoiceDataFromDetail(detail) {
+  const { record, items } = detail;
+  return {
+    id: record.id,
+    seller_name: record.seller_name,
+    seller_urdu_name: record.seller_urdu_name,
+    seller_city: record.seller_city,
+    seller_phone: record.seller_phone,
+    month_label: record.month_label,
+    record_date: record.record_date,
+    record_type: record.record_type,
+    notes: record.notes,
+    items,
+  };
 }
 
-// -------------------- Event Listeners --------------------
-
+// -------------------- Event Binding & Boot --------------------
 function bindEvents() {
-  // Tabs
+  // Top navigation tabs
   document.querySelectorAll('.tab-btn').forEach((btn) => {
     btn.addEventListener('click', () => switchView(btn.dataset.view));
   });
+
   window.addEventListener('hashchange', () => switchView(resolveInitialView(), false));
 
-  // Modal Close Controls
+  // Modal close buttons & backdrop clicks
   document.querySelectorAll('[data-close-modal]').forEach((btn) => {
     btn.addEventListener('click', () => {
       document.getElementById(btn.dataset.closeModal).classList.add('hidden');
     });
   });
+
   document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
     backdrop.addEventListener('click', (e) => {
       if (e.target === backdrop) backdrop.classList.add('hidden');
     });
   });
 
-  // Builder Seller & Controls
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeAutocomplete();
+      document.querySelectorAll('.modal-backdrop:not(.hidden)').forEach((m) => m.classList.add('hidden'));
+    }
+  });
+
+  // Builder: seller select & discount buttons
   document.getElementById('builder-seller').addEventListener('change', updateSellerMetaHint);
-  document.getElementById('btn-open-seller-modal').addEventListener('click', () => openSellerModal());
-  document.getElementById('btn-new-record').addEventListener('click', resetBuilderToNew);
 
   document.getElementById('btn-apply-seller-discount').addEventListener('click', () => {
     const seller = getSelectedBuilderSeller();
-    if (!seller) {
-      showToast('Select a seller first.', 'error');
-      return;
-    }
-    if (!state.builder.rows.length) {
-      showToast('No line items to update.', 'error');
-      return;
-    }
-    state.builder.rows.forEach((row) => {
-      row.discount_percent = Number(seller.default_discount);
-      recalculateRow(row);
+    if (!seller) return showToast('Select a seller first.', 'error');
+    if (!state.builder.rows.length) return showToast('No book rows to update.', 'error');
+    state.builder.rows.forEach((r) => {
+      r.discount_percent = Number(seller.default_discount);
+      recalculateRow(r);
     });
     renderBuilderTable();
-    showToast(`Applied ${seller.default_discount}% discount to all rows.`, 'success');
+    showToast(`Applied ${seller.default_discount}% seller default discount to all rows.`, 'success');
   });
 
-  document.getElementById('btn-clear-rows').addEventListener('click', () => {
-    if (!state.builder.rows.length) return;
-    if (confirm('Clear all line items from the current table?')) {
-      state.builder.rows = [];
-      renderBuilderTable();
+  document.getElementById('btn-apply-publisher-discounts').addEventListener('click', () => {
+    if (!state.builder.rows.length) return showToast('No book rows to update.', 'error');
+    let updatedCount = 0;
+    state.builder.rows.forEach((r) => {
+      const pubDisc = getPublisherDiscountByName(r.publisher);
+      if (pubDisc !== null) {
+        r.discount_percent = pubDisc;
+        recalculateRow(r);
+        updatedCount += 1;
+      }
+    });
+    renderBuilderTable();
+    if (updatedCount > 0) {
+      showToast(`Applied publisher discount to ${updatedCount} row(s).`, 'success');
+    } else {
+      showToast('No publisher discounts are set for the books in this table yet.');
     }
   });
 
-  document.getElementById('btn-save-record').addEventListener('click', saveBuilderRecord);
-  document.getElementById('btn-print-invoice').addEventListener('click', () => {
-    printInvoice(buildInvoiceDataFromBuilder());
-  });
-  document.getElementById('btn-export-csv').addEventListener('click', () => {
-    exportRecordCsv(buildInvoiceDataFromBuilder());
-  });
+  document.getElementById('btn-open-seller-modal').addEventListener('click', () => openSellerModal());
+  document.getElementById('btn-new-record').addEventListener('click', resetBuilderToNew);
 
-  // Autocomplete Input
+  // Builder: autocomplete search
   const searchInput = document.getElementById('book-search-input');
   searchInput.addEventListener('input', () => {
     applyAutoDir(searchInput);
@@ -1270,9 +1319,8 @@ function bindEvents() {
   });
 
   searchInput.addEventListener('keydown', (e) => {
-    const dropdownOpen = !document.getElementById('book-autocomplete-list').classList.contains('hidden');
-    if (!dropdownOpen) return;
-
+    const listEl = document.getElementById('book-autocomplete-list');
+    if (listEl.classList.contains('hidden')) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       highlightAutocomplete(state.autocomplete.activeIndex + 1);
@@ -1283,71 +1331,63 @@ function bindEvents() {
       e.preventDefault();
       const chosen = state.autocomplete.matches[state.autocomplete.activeIndex];
       if (chosen) addBookToBuilder(chosen);
-    } else if (e.key === 'Escape') {
-      closeAutocomplete();
     }
   });
 
   document.getElementById('book-autocomplete-list').addEventListener('click', (e) => {
-    const item = e.target.closest('.ac-item');
-    if (!item) return;
-    const idx = Number(item.dataset.acIndex);
-    const chosen = state.autocomplete.matches[idx];
-    if (chosen) addBookToBuilder(chosen);
+    const itemEl = e.target.closest('.ac-item');
+    if (!itemEl) return;
+    const idx = Number(itemEl.dataset.acIndex);
+    const book = state.autocomplete.matches[idx];
+    if (book) addBookToBuilder(book);
   });
 
   document.addEventListener('click', (e) => {
-    if (!e.target.closest('.autocomplete-wrap')) {
-      closeAutocomplete();
-    }
+    if (!e.target.closest('.autocomplete-wrap')) closeAutocomplete();
   });
 
-  // Dynamic Line-Item Auto-Calculation (preserves input focus)
+  // Builder: live line-item editing & remove
   const builderTbody = document.getElementById('builder-tbody');
   builderTbody.addEventListener('input', (e) => {
-    const tr = e.target.closest('tr[data-uid]');
-    if (!tr) return;
     const field = e.target.dataset.field;
     if (!field) return;
-
-    const row = state.builder.rows.find((r) => r.uid === tr.dataset.uid);
-    if (!row) return;
-
-    if (field === 'item_date') {
-      row.item_date = e.target.value;
-      return;
-    }
-
-    row[field] = Number(e.target.value);
-    row.discounted_price = calcDiscountPrice(row.unit_price, row.discount_percent);
-    const safeCopies = Math.max(0, Math.round(Number(row.copies) || 0));
-    row.line_total = row.discounted_price * safeCopies;
-
-    tr.querySelector('[data-cell="discounted_price"]').textContent = formatRs(row.discounted_price);
-    tr.querySelector('[data-cell="line_total"]').innerHTML = `<strong>${formatRs(row.line_total)}</strong>`;
-    updateBuilderTotals();
-  });
-
-  builderTbody.addEventListener('change', (e) => {
     const tr = e.target.closest('tr[data-uid]');
-    if (!tr || !e.target.dataset.field || e.target.dataset.field === 'item_date') return;
+    if (!tr) return;
     const row = state.builder.rows.find((r) => r.uid === tr.dataset.uid);
     if (!row) return;
+
+    row[field] = field === 'item_date' ? e.target.value : Number(e.target.value);
     recalculateRow(row);
-    e.target.value = row[e.target.dataset.field];
-    tr.querySelector('[data-cell="discounted_price"]').textContent = formatRs(row.discounted_price);
-    tr.querySelector('[data-cell="line_total"]').innerHTML = `<strong>${formatRs(row.line_total)}</strong>`;
+
+    const discCell = tr.querySelector('[data-cell="discounted_price"]');
+    const totalCell = tr.querySelector('[data-cell="line_total"]');
+    if (discCell) discCell.textContent = formatRs(row.discounted_price);
+    if (totalCell) totalCell.innerHTML = `<strong>${formatRs(row.line_total)}</strong>`;
     updateBuilderTotals();
   });
 
   builderTbody.addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-remove-uid]');
-    if (!btn) return;
-    state.builder.rows = state.builder.rows.filter((r) => r.uid !== btn.dataset.removeUid);
+    const removeBtn = e.target.closest('[data-remove-uid]');
+    if (!removeBtn) return;
+    state.builder.rows = state.builder.rows.filter((r) => r.uid !== removeBtn.dataset.removeUid);
     renderBuilderTable();
   });
 
-  // Seller Form Submit
+  document.getElementById('btn-clear-rows').addEventListener('click', () => {
+    if (!state.builder.rows.length) return;
+    state.builder.rows = [];
+    renderBuilderTable();
+  });
+
+  document.getElementById('btn-save-record').addEventListener('click', saveBuilderRecord);
+  document.getElementById('btn-print-invoice').addEventListener('click', () =>
+    printInvoice(buildInvoiceDataFromBuilder())
+  );
+  document.getElementById('btn-export-csv').addEventListener('click', () =>
+    exportRecordCsv(buildInvoiceDataFromBuilder())
+  );
+
+  // Seller Modal Form
   document.getElementById('seller-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const id = document.getElementById('seller-form-id').value;
@@ -1372,7 +1412,7 @@ function bindEvents() {
       }
       renderManageSellersModal();
       document.getElementById('seller-modal').classList.add('hidden');
-      showToast(id ? 'Seller updated.' : 'New seller added.', 'success');
+      showToast(id ? 'Seller updated.' : 'Seller added.', 'success');
     } catch (err) {
       showToast(err.message, 'error');
     }
@@ -1395,13 +1435,11 @@ function bindEvents() {
       if (seller) openSellerModal(seller);
       return;
     }
-
     const delBtn = e.target.closest('[data-delete-seller]');
     if (delBtn) {
-      const id = Number(delBtn.dataset.deleteSeller);
       if (!confirm('Delete this seller?')) return;
       try {
-        await apiFetch(`/api/sellers?id=${id}`, { method: 'DELETE' });
+        await apiFetch(`/api/sellers?id=${delBtn.dataset.deleteSeller}`, { method: 'DELETE' });
         await loadSellers();
         renderManageSellersModal();
         showToast('Seller deleted.', 'success');
@@ -1411,75 +1449,84 @@ function bindEvents() {
     }
   });
 
-  // Catalog View Events
+  // Catalog: Publisher Discounts modal
+  document
+    .getElementById('btn-publisher-discounts')
+    .addEventListener('click', openPublisherDiscountsModal);
+  document
+    .getElementById('btn-save-publisher-discounts')
+    .addEventListener('click', saveAllPublisherDiscounts);
+
+  // Catalog: Add Book form
   const addBookForm = document.getElementById('add-book-form');
+  const newBookTitle = document.getElementById('new-book-title');
+  const newBookPublisher = document.getElementById('new-book-publisher');
+  const newBookDiscount = document.getElementById('new-book-discount');
+
   document.getElementById('btn-toggle-add-book').addEventListener('click', () => {
     addBookForm.classList.toggle('hidden');
-    if (!addBookForm.classList.contains('hidden')) {
-      document.getElementById('new-book-title').focus();
-    }
-  });
-  document.getElementById('btn-cancel-add-book').addEventListener('click', () => {
-    addBookForm.classList.add('hidden');
-    addBookForm.reset();
+    if (!addBookForm.classList.contains('hidden')) newBookTitle.focus();
   });
 
-  ['new-book-title', 'new-book-publisher'].forEach((id) => {
-    const el = document.getElementById(id);
-    el.addEventListener('input', () => {
-      applyAutoDir(el);
-      if (id === 'new-book-title') {
-        const langSel = document.getElementById('new-book-language');
-        if (URDU_REGEX.test(el.value)) langSel.value = 'ur';
-        else if (RTL_REGEX.test(el.value)) langSel.value = 'ar';
-        else if (el.value.trim()) langSel.value = 'en';
-      }
-    });
+  document.getElementById('btn-cancel-add-book').addEventListener('click', () => {
+    addBookForm.reset();
+    addBookForm.classList.add('hidden');
+  });
+
+  newBookTitle.addEventListener('input', () => {
+    applyAutoDir(newBookTitle);
+    const val = newBookTitle.value;
+    if (URDU_REGEX.test(val)) document.getElementById('new-book-language').value = 'ur';
+    else if (RTL_REGEX.test(val)) document.getElementById('new-book-language').value = 'ar';
+    else if (/[a-zA-Z]/.test(val)) document.getElementById('new-book-language').value = 'en';
+  });
+
+  newBookPublisher.addEventListener('input', () => {
+    applyAutoDir(newBookPublisher);
+    const existingDisc = getPublisherDiscountByName(newBookPublisher.value);
+    if (existingDisc !== null) {
+      newBookDiscount.value = existingDisc;
+    }
   });
 
   addBookForm.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const publisher = newBookPublisher.value.trim();
+    const rawDisc = newBookDiscount.value.trim();
+    const payload = {
+      title: newBookTitle.value.trim(),
+      publisher,
+      language: document.getElementById('new-book-language').value,
+      retail_price: Number(document.getElementById('new-book-price').value),
+    };
+    if (publisher && rawDisc !== '') {
+      payload.publisher_discount = Number(rawDisc);
+    }
+
     try {
-      await apiFetch('/api/books', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: document.getElementById('new-book-title').value.trim(),
-          publisher: document.getElementById('new-book-publisher').value.trim(),
-          language: document.getElementById('new-book-language').value,
-          retail_price: Number(document.getElementById('new-book-price').value),
-        }),
-      });
+      await apiFetch('/api/books', { method: 'POST', body: JSON.stringify(payload) });
       addBookForm.reset();
       addBookForm.classList.add('hidden');
-      await loadBooks();
+      await Promise.all([loadPublishers(), loadBooks()]);
       showToast('Book added to catalog.', 'success');
     } catch (err) {
       showToast(err.message, 'error');
     }
   });
 
-  document.getElementById('catalog-search').addEventListener('input', (e) => {
-    applyAutoDir(e.target);
-    renderCatalogTable();
-  });
-  document.getElementById('catalog-lang-filter').addEventListener('change', renderCatalogTable);
-
+  // Catalog: CSV import & filters
   document.getElementById('btn-download-sample-csv').addEventListener('click', downloadSampleCsv);
-  document.getElementById('csv-file-input').addEventListener('change', (e) => {
+  document.getElementById('csv-file-input').addEventListener('change', async (e) => {
     const file = e.target.files[0];
-    if (file) handleBulkCsvFile(file);
+    if (file) await handleBulkCsvFile(file);
     e.target.value = '';
   });
 
-  // Catalog Inline Editing
-  const catalogTbody = document.getElementById('catalog-tbody');
-  catalogTbody.addEventListener('input', (e) => {
-    if (e.target.dataset.editField === 'title' || e.target.dataset.editField === 'publisher') {
-      applyAutoDir(e.target);
-    }
-  });
+  document.getElementById('catalog-search').addEventListener('input', renderCatalogTable);
+  document.getElementById('catalog-lang-filter').addEventListener('change', renderCatalogTable);
 
-  catalogTbody.addEventListener('click', async (e) => {
+  // Catalog: inline Edit / Save / Cancel / Delete
+  document.getElementById('catalog-tbody').addEventListener('click', async (e) => {
     const editBtn = e.target.closest('[data-edit-book]');
     if (editBtn) {
       state.catalog.editingBookId = Number(editBtn.dataset.editBook);
@@ -1497,38 +1544,46 @@ function bindEvents() {
     const saveBtn = e.target.closest('[data-save-book]');
     if (saveBtn) {
       const id = Number(saveBtn.dataset.saveBook);
-      const tr = catalogTbody.querySelector(`tr[data-edit-book-row="${id}"]`);
+      const tr = document.querySelector(`tr[data-edit-book-row="${id}"]`);
       if (!tr) return;
 
+      const publisher = tr.querySelector('[data-edit-field="publisher"]').value.trim();
+      const rawDisc = tr.querySelector('[data-edit-field="publisher_discount"]').value.trim();
       const payload = {
         id,
         title: tr.querySelector('[data-edit-field="title"]').value.trim(),
-        publisher: tr.querySelector('[data-edit-field="publisher"]').value.trim(),
+        publisher,
         language: tr.querySelector('[data-edit-field="language"]').value,
         retail_price: Number(tr.querySelector('[data-edit-field="retail_price"]').value),
       };
+      if (publisher) {
+        payload.publisher_discount = rawDisc === '' ? null : Number(rawDisc);
+      }
 
       try {
-        await apiFetch('/api/books', {
-          method: 'PUT',
-          body: JSON.stringify(payload),
-        });
+        await apiFetch('/api/books', { method: 'PUT', body: JSON.stringify(payload) });
         state.catalog.editingBookId = null;
-        await loadBooks();
-        showToast('Book updated.', 'success');
+        await Promise.all([loadPublishers(), loadBooks()]);
+        showToast(
+          publisher && rawDisc !== ''
+            ? `Saved book & set ${publisher} discount to ${rawDisc}% across all titles.`
+            : 'Book updated.',
+          'success'
+        );
       } catch (err) {
         showToast(err.message, 'error');
       }
       return;
     }
 
-    const deleteBtn = e.target.closest('[data-delete-book]');
-    if (deleteBtn) {
-      const id = Number(deleteBtn.dataset.deleteBook);
-      if (!confirm('Remove this book from the active catalog?')) return;
+    const delBtn = e.target.closest('[data-delete-book]');
+    if (delBtn) {
+      if (!confirm('Remove this book from the catalog?')) return;
       try {
-        const res = await apiFetch(`/api/books?id=${id}`, { method: 'DELETE' });
-        await loadBooks();
+        const res = await apiFetch(`/api/books?id=${delBtn.dataset.deleteBook}`, {
+          method: 'DELETE',
+        });
+        await Promise.all([loadPublishers(), loadBooks()]);
         showToast(res.message || 'Book removed.', 'success');
       } catch (err) {
         showToast(err.message, 'error');
@@ -1536,15 +1591,22 @@ function bindEvents() {
     }
   });
 
-  // Ledgers View Filters & Interactions
-  document.getElementById('ledger-seller-filter').addEventListener('change', loadLedgers);
-  document.getElementById('ledger-type-filter').addEventListener('change', loadLedgers);
-
-  let monthTimer = null;
-  document.getElementById('ledger-month-filter').addEventListener('input', () => {
-    clearTimeout(monthTimer);
-    monthTimer = setTimeout(loadLedgers, 260);
+  // Auto-fill existing publisher discount when changing publisher during inline edit
+  document.getElementById('catalog-tbody').addEventListener('input', (e) => {
+    if (e.target.dataset.editField !== 'publisher') return;
+    const tr = e.target.closest('tr[data-edit-book-row]');
+    if (!tr) return;
+    const discInput = tr.querySelector('[data-edit-field="publisher_discount"]');
+    const existing = getPublisherDiscountByName(e.target.value);
+    if (existing !== null && discInput) {
+      discInput.value = existing;
+    }
   });
+
+  // Ledgers: filters & actions
+  document.getElementById('ledger-seller-filter').addEventListener('change', loadLedgers);
+  document.getElementById('ledger-month-filter').addEventListener('input', loadLedgers);
+  document.getElementById('ledger-type-filter').addEventListener('change', loadLedgers);
 
   document.getElementById('btn-reset-ledger-filters').addEventListener('click', () => {
     document.getElementById('ledger-seller-filter').value = '';
@@ -1556,26 +1618,18 @@ function bindEvents() {
   document.getElementById('seller-summary-grid').addEventListener('click', (e) => {
     const card = e.target.closest('[data-summary-seller]');
     if (!card) return;
-    const sellerId = card.dataset.summarySeller;
     const select = document.getElementById('ledger-seller-filter');
-    select.value = select.value === sellerId ? '' : sellerId;
+    select.value = select.value === card.dataset.summarySeller ? '' : card.dataset.summarySeller;
     loadLedgers();
   });
 
   document.getElementById('ledgers-tbody').addEventListener('click', async (e) => {
-    const delBtn = e.target.closest('[data-delete-record]');
-    if (delBtn) {
-      e.stopPropagation();
-      await deleteRecordById(delBtn.dataset.deleteRecord);
-      return;
-    }
-
-    const editBtn = e.target.closest('[data-edit-record]');
-    if (editBtn) {
+    const printBtn = e.target.closest('[data-print-record]');
+    if (printBtn) {
       e.stopPropagation();
       try {
-        const data = await apiFetch(`/api/records?id=${editBtn.dataset.editRecord}`);
-        loadRecordIntoBuilder(data.record, data.items);
+        const detail = await apiFetch(`/api/records?id=${printBtn.dataset.printRecord}`);
+        printInvoice(buildInvoiceDataFromDetail(detail));
       } catch (err) {
         showToast(err.message, 'error');
       }
@@ -1583,24 +1637,27 @@ function bindEvents() {
     }
 
     const viewBtn = e.target.closest('[data-view-record]');
+    if (viewBtn) {
+      e.stopPropagation();
+      openRecordDetailModal(Number(viewBtn.dataset.viewRecord));
+      return;
+    }
+
     const row = e.target.closest('tr[data-open-record]');
-    const id = viewBtn ? viewBtn.dataset.viewRecord : row ? row.dataset.openRecord : null;
-    if (id) {
-      await openRecordDetailModal(id);
+    if (row) openRecordDetailModal(Number(row.dataset.openRecord));
+  });
+
+  // Record detail modal actions
+  document.getElementById('btn-modal-print-record').addEventListener('click', () => {
+    if (state.ledgers.activeDetail) {
+      printInvoice(buildInvoiceDataFromDetail(state.ledgers.activeDetail));
     }
   });
 
-  // Record Detail Modal Actions
-  document.getElementById('btn-modal-print-record').addEventListener('click', () => {
-    if (!state.ledgers.activeDetail) return;
-    const { record, items } = state.ledgers.activeDetail;
-    printInvoice({ ...record, items });
-  });
-
   document.getElementById('btn-modal-csv-record').addEventListener('click', () => {
-    if (!state.ledgers.activeDetail) return;
-    const { record, items } = state.ledgers.activeDetail;
-    exportRecordCsv({ ...record, items });
+    if (state.ledgers.activeDetail) {
+      exportRecordCsv(buildInvoiceDataFromDetail(state.ledgers.activeDetail));
+    }
   });
 
   document.getElementById('btn-modal-edit-record').addEventListener('click', () => {
@@ -1612,24 +1669,33 @@ function bindEvents() {
 
   document.getElementById('btn-modal-delete-record').addEventListener('click', async () => {
     if (!state.ledgers.activeDetail) return;
-    await deleteRecordById(state.ledgers.activeDetail.record.id);
+    const id = state.ledgers.activeDetail.record.id;
+    if (!confirm(`Permanently delete Ledger #${id}?`)) return;
+    try {
+      await apiFetch(`/api/records?id=${id}`, { method: 'DELETE' });
+      document.getElementById('record-modal').classList.add('hidden');
+      state.ledgers.activeDetail = null;
+      if (state.builder.editingId === id) resetBuilderToNew();
+      await loadLedgers();
+      showToast(`Record #${id} deleted.`, 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
   });
 }
 
-// -------------------- Bootstrap --------------------
-
 async function init() {
+  bindEvents();
   document.getElementById('builder-month').value = currentMonthLabel();
   document.getElementById('builder-date').value = todayISO();
 
-  bindEvents();
-
   try {
-    await Promise.all([loadSellers(), loadBooks()]);
-    switchView(resolveInitialView(), false);
+    await Promise.all([loadSellers(), loadPublishers(), loadBooks()]);
   } catch (err) {
-    showToast(`Initialization error: ${err.message}`, 'error');
+    showToast(err.message, 'error');
   }
+
+  switchView(resolveInitialView(), false);
 }
 
 document.addEventListener('DOMContentLoaded', init);

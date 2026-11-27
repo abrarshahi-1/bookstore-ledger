@@ -15,7 +15,6 @@ function inferLanguage(rawLang, title) {
   if (val === 'ur' || val === 'urdu') return 'ur';
   if (val === 'ar' || val === 'arabic') return 'ar';
   if (val === 'en' || val === 'english') return 'en';
-
   if (URDU_SPECIFIC_REGEX.test(title)) return 'ur';
   if (RTL_REGEX.test(title)) return 'ar';
   return 'en';
@@ -23,6 +22,15 @@ function inferLanguage(rawLang, title) {
 
 function makeKey(title, publisher) {
   return `${title.trim().toLowerCase()}||${publisher.trim().toLowerCase()}`;
+}
+
+function parseOptionalDiscount(val) {
+  if (val === '' || val === null || val === undefined) return undefined;
+  const cleaned = String(val).replace(/[^\d.]/g, '');
+  if (!cleaned) return undefined;
+  const num = Number(cleaned);
+  if (!Number.isFinite(num)) return undefined;
+  return Math.min(100, Math.max(0, num));
 }
 
 export async function onRequestPost({ request, env }) {
@@ -34,7 +42,6 @@ export async function onRequestPost({ request, env }) {
       return json({ error: 'No book rows supplied for bulk import.' }, 400);
     }
 
-    // Load existing catalog into lookup map to detect updates vs inserts
     const { results: existingRows } = await env.DB.prepare(
       'SELECT id, title, publisher FROM books'
     ).all();
@@ -44,8 +51,8 @@ export async function onRequestPost({ request, env }) {
       existingMap.set(makeKey(row.title, row.publisher), row.id);
     }
 
-    // Deduplicate incoming rows by title + publisher (latest row wins)
     const deduped = new Map();
+    const publisherDiscounts = new Map();
     let skipped = 0;
 
     for (const item of incoming) {
@@ -66,11 +73,39 @@ export async function onRequestPost({ request, env }) {
         retail_price: retailPrice,
         language,
       });
+
+      if (publisher) {
+        const pubKey = publisher.toLowerCase();
+        const disc = parseOptionalDiscount(item.publisher_discount ?? item.discount);
+        if (disc !== undefined) {
+          publisherDiscounts.set(pubKey, { name: publisher, discount: disc });
+        } else if (!publisherDiscounts.has(pubKey)) {
+          publisherDiscounts.set(pubKey, { name: publisher, discount: undefined });
+        }
+      }
     }
 
     const statements = [];
     let inserted = 0;
     let updated = 0;
+
+    for (const { name, discount } of publisherDiscounts.values()) {
+      if (discount !== undefined) {
+        statements.push(
+          env.DB.prepare(
+            `INSERT INTO publishers (name, default_discount)
+             VALUES (?, ?)
+             ON CONFLICT(name) DO UPDATE SET default_discount = excluded.default_discount`
+          ).bind(name, discount)
+        );
+      } else {
+        statements.push(
+          env.DB.prepare(
+            `INSERT OR IGNORE INTO publishers (name, default_discount) VALUES (?, NULL)`
+          ).bind(name)
+        );
+      }
+    }
 
     for (const [key, item] of deduped.entries()) {
       const existingId = existingMap.get(key);
@@ -94,7 +129,6 @@ export async function onRequestPost({ request, env }) {
       }
     }
 
-    // Execute in batches of 100 statements to stay well within D1 batch limits
     const CHUNK_SIZE = 100;
     for (let i = 0; i < statements.length; i += CHUNK_SIZE) {
       await env.DB.batch(statements.slice(i, i + CHUNK_SIZE));

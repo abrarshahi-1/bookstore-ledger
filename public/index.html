@@ -3,13 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>KitabLedger — Bookstore Consignment & Exchange Ledger</title>
+  <title>KitabLedger — Bookstore Consignment &amp; Exchange Ledger</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link
-    href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@400;500;600;700&family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap"
-    rel="stylesheet"
-  />
+  <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@400;500;600;700&family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -25,15 +22,9 @@
           </div>
         </div>
         <nav class="tabs" role="tablist" aria-label="Primary views">
-          <button class="tab-btn active" data-view="builder" role="tab" aria-selected="true">
-            Monthly Record Builder
-          </button>
-          <button class="tab-btn" data-view="catalog" role="tab" aria-selected="false">
-            Master Book Catalog
-          </button>
-          <button class="tab-btn" data-view="ledgers" role="tab" aria-selected="false">
-            Seller Ledgers &amp; History
-          </button>
+          <button class="tab-btn active" data-view="builder" role="tab" aria-selected="true">Monthly Record Builder</button>
+          <button class="tab-btn" data-view="catalog" role="tab" aria-selected="false">Master Book Catalog</button>
+          <button class="tab-btn" data-view="ledgers" role="tab" aria-selected="false">Seller Ledgers &amp; History</button>
         </nav>
       </div>
     </header>
@@ -46,18 +37,15 @@
             <strong>Editing Saved Record #<span id="editing-record-id"></span></strong>
             <span id="editing-record-meta" class="muted"></span>
           </div>
-          <button type="button" id="btn-new-record" class="btn btn-secondary btn-sm">
-            + Start New Record
-          </button>
+          <button type="button" id="btn-new-record" class="btn btn-secondary btn-sm">+ Start New Record</button>
         </div>
 
         <div class="card">
           <div class="card-header">
             <h2 id="builder-heading" class="section-title">Record Details</h2>
             <div class="header-actions">
-              <button type="button" id="btn-apply-seller-discount" class="btn btn-ghost btn-sm" title="Apply selected seller's default discount to all rows">
-                Apply Default Discount to All Rows
-              </button>
+              <button type="button" id="btn-apply-publisher-discounts" class="btn btn-ghost btn-sm" title="Apply each book's publisher discount to matching rows">Apply Publisher Discounts</button>
+              <button type="button" id="btn-apply-seller-discount" class="btn btn-ghost btn-sm" title="Apply selected seller's default discount to all rows">Apply Seller Default</button>
             </div>
           </div>
 
@@ -66,21 +54,14 @@
               <label for="builder-seller">Seller / Party</label>
               <div class="input-group">
                 <select id="builder-seller" class="control"></select>
-                <button type="button" id="btn-open-seller-modal" class="btn btn-secondary">
-                  + Add New Seller
-                </button>
+                <button type="button" id="btn-open-seller-modal" class="btn btn-secondary">+ Add New Seller</button>
               </div>
               <small id="seller-meta-hint" class="field-hint"></small>
             </div>
 
             <div class="field">
               <label for="builder-month">Month / Period</label>
-              <input
-                type="text"
-                id="builder-month"
-                class="control"
-                placeholder="e.g. November 2026"
-              />
+              <input type="text" id="builder-month" class="control" placeholder="e.g. November 2026" />
             </div>
 
             <div class="field">
@@ -100,12 +81,7 @@
           <div class="form-grid notes-grid">
             <div class="field">
               <label for="builder-notes">Notes / Dispatch Reference (Optional)</label>
-              <input
-                type="text"
-                id="builder-notes"
-                class="control"
-                placeholder="Bilty #, courier details, or settlement remarks..."
-              />
+              <input type="text" id="builder-notes" class="control" placeholder="Bilty #, courier details, or settlement remarks..." />
             </div>
           </div>
         </div>
@@ -115,13 +91,7 @@
           <div class="field">
             <label for="book-search-input">Add Book to Record (Search by English, Urdu, Arabic Title or Publisher)</label>
             <div class="autocomplete-wrap">
-              <input
-                type="text"
-                id="book-search-input"
-                class="control control-lg"
-                placeholder="Type book title or publisher (e.g., آبِ گم, الرحیق, Sang-e-Meel, Oxford)..."
-                autocomplete="off"
-              />
+              <input type="text" id="book-search-input" class="control control-lg" placeholder="Type book title or publisher (e.g., آبِ گم, Suhail Academy, Mushtaq)..." autocomplete="off" />
               <div id="book-autocomplete-list" class="autocomplete-dropdown hidden" role="listbox"></div>
             </div>
           </div>
@@ -184,29 +154,31 @@
               <p class="muted" id="catalog-count-label">Loading books...</p>
             </div>
             <div class="header-actions">
-              <button type="button" id="btn-download-sample-csv" class="btn btn-ghost btn-sm">
-                Sample CSV
-              </button>
+              <button type="button" id="btn-publisher-discounts" class="btn btn-secondary btn-sm">Publisher Discounts</button>
+              <button type="button" id="btn-download-sample-csv" class="btn btn-ghost btn-sm">Sample CSV</button>
               <label class="btn btn-secondary btn-sm file-btn">
                 Bulk CSV Import
                 <input type="file" id="csv-file-input" accept=".csv,text/csv" hidden />
               </label>
-              <button type="button" id="btn-toggle-add-book" class="btn btn-primary btn-sm">
-                + Add Book
-              </button>
+              <button type="button" id="btn-toggle-add-book" class="btn btn-primary btn-sm">+ Add Book</button>
             </div>
           </div>
 
           <!-- Quick Add Book Form -->
           <form id="add-book-form" class="add-book-panel hidden">
-            <div class="form-grid catalog-add-grid">
+            <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));">
               <div class="field">
                 <label for="new-book-title">Book Title (EN / UR / AR)</label>
                 <input type="text" id="new-book-title" class="control" required placeholder="e.g. آبِ گم or Jinnah of Pakistan" />
               </div>
               <div class="field">
                 <label for="new-book-publisher">Publisher</label>
-                <input type="text" id="new-book-publisher" class="control" placeholder="e.g. سنگِ میل پبلیکیشنز" />
+                <input type="text" id="new-book-publisher" class="control" list="publisher-datalist" placeholder="e.g. Suhail Academy" />
+                <datalist id="publisher-datalist"></datalist>
+              </div>
+              <div class="field">
+                <label for="new-book-discount">Publisher Discount (%)</label>
+                <input type="number" id="new-book-discount" class="control" min="0" max="100" step="0.5" placeholder="e.g. 35" />
               </div>
               <div class="field">
                 <label for="new-book-language">Language</label>
@@ -232,12 +204,7 @@
 
           <!-- Search & Language Filter -->
           <div class="filter-bar">
-            <input
-              type="text"
-              id="catalog-search"
-              class="control"
-              placeholder="Filter catalog by title or publisher..."
-            />
+            <input type="text" id="catalog-search" class="control" placeholder="Filter catalog by title or publisher..." />
             <select id="catalog-lang-filter" class="control control-narrow">
               <option value="">All Languages</option>
               <option value="ur">Urdu (ur)</option>
@@ -255,14 +222,15 @@
                   <th class="col-num">#</th>
                   <th>Title</th>
                   <th>Publisher</th>
-                  <th style="width: 110px;">Language</th>
+                  <th style="width: 115px;" class="text-right">Discount %</th>
+                  <th style="width: 100px;">Language</th>
                   <th style="width: 140px;" class="text-right">Retail Price (Rs)</th>
-                  <th style="width: 165px;" class="text-right">Actions</th>
+                  <th style="width: 160px;" class="text-right">Actions</th>
                 </tr>
               </thead>
               <tbody id="catalog-tbody">
                 <tr class="empty-row">
-                  <td colspan="6">Loading master catalog...</td>
+                  <td colspan="7">Loading master catalog...</td>
                 </tr>
               </tbody>
             </table>
@@ -279,9 +247,7 @@
               <p class="muted">Filter consignment batches by seller, period, or transaction type.</p>
             </div>
             <div class="header-actions">
-              <button type="button" id="btn-manage-sellers" class="btn btn-secondary btn-sm">
-                Manage Sellers
-              </button>
+              <button type="button" id="btn-manage-sellers" class="btn btn-secondary btn-sm">Manage Sellers</button>
             </div>
           </div>
 
@@ -289,12 +255,7 @@
             <select id="ledger-seller-filter" class="control">
               <option value="">All Sellers</option>
             </select>
-            <input
-              type="text"
-              id="ledger-month-filter"
-              class="control"
-              placeholder="Filter by Month or Year (e.g. October 2026 or 2026-10)..."
-            />
+            <input type="text" id="ledger-month-filter" class="control" placeholder="Filter by Month or Year (e.g. October 2026 or 2026-10)..." />
             <select id="ledger-type-filter" class="control control-narrow">
               <option value="">All Types</option>
               <option value="Exchange / تبادلہ">Exchange / تبادلہ</option>
@@ -335,6 +296,39 @@
     </main>
   </div>
 
+  <!-- ==================== MODAL: PUBLISHER DISCOUNTS ==================== -->
+  <div id="publisher-discounts-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="pub-disc-title">
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <div>
+          <h3 id="pub-disc-title">Publisher Discounts</h3>
+          <p class="muted">Set one discount % per publisher. It applies to all books from that publisher automatically.</p>
+        </div>
+        <button type="button" class="icon-btn" data-close-modal="publisher-discounts-modal" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="table-responsive">
+          <table class="ledger-table">
+            <thead>
+              <tr>
+                <th>Publisher</th>
+                <th style="width: 95px;" class="text-right">Books</th>
+                <th style="width: 150px;" class="text-right">Discount (%)</th>
+              </tr>
+            </thead>
+            <tbody id="publisher-discounts-tbody">
+              <tr class="empty-row"><td colspan="3">Loading publishers...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" data-close-modal="publisher-discounts-modal">Cancel</button>
+        <button type="button" id="btn-save-publisher-discounts" class="btn btn-primary">Save All Discounts</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== MODAL: ADD / EDIT SELLER ==================== -->
   <div id="seller-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="seller-modal-title">
     <div class="modal">
@@ -355,7 +349,7 @@
         <div class="form-grid two-col">
           <div class="field">
             <label for="seller-city">City</label>
-            <input type="text" id="seller-city" class="control" placeholder="e.g. Lahore" />
+            <input type="text" id="seller-city" class="control" placeholder="e.g. Rawalpindi" />
           </div>
           <div class="field">
             <label for="seller-discount">Default Discount (%)</label>
@@ -364,7 +358,7 @@
         </div>
         <div class="field">
           <label for="seller-phone">Phone</label>
-          <input type="text" id="seller-phone" class="control" placeholder="e.g. 042-37224510" />
+          <input type="text" id="seller-phone" class="control" placeholder="e.g. 051-5512801" />
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-ghost" data-close-modal="seller-modal">Cancel</button>
