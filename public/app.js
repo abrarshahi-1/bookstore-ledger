@@ -2490,6 +2490,7 @@ function renderAccountOverview(data) {
       sub: `${inv.status_detail || inv.status} • ${inv.total_quantity || 0} copies`,
       amount: formatRs(inv.grand_total),
       cls: 'text-danger',
+      orderId: inv.id,
     });
   });
   payments.forEach((p) => {
@@ -2524,6 +2525,7 @@ function renderAccountOverview(data) {
       sub: `${k.month_label || ''} • ${k.total_copies || 0} copies`,
       amount: formatRs(k.grand_total),
       cls: '',
+      recordId: k.id,
     });
   });
   events.sort((a, b) => String(b.date).localeCompare(String(a.date)));
@@ -2535,17 +2537,23 @@ function renderAccountOverview(data) {
   }
   timelineEl.innerHTML = events
     .slice(0, 12)
-    .map(
-      (ev) => `
-      <div class="timeline-item">
+    .map((ev) => {
+      const dataAttr = ev.recordId
+        ? `data-timeline-record="${ev.recordId}"`
+        : ev.orderId
+          ? `data-timeline-order="${ev.orderId}"`
+          : '';
+      const clickable = dataAttr ? ' timeline-clickable" role="button" tabindex="0' : '';
+      return `
+      <div class="timeline-item${clickable}" ${dataAttr}>
         <div>
           <strong>${escapeHtml(ev.title)}</strong>
           <div class="muted" style="font-size:12px;">${escapeHtml(ev.date)} • ${escapeHtml(ev.sub)}</div>
         </div>
         <strong class="num ${ev.cls}">${escapeHtml(ev.amount)}</strong>
       </div>
-    `
-    )
+    `;
+    })
     .join('');
 }
 
@@ -3574,6 +3582,25 @@ function bindEvents() {
   document.getElementById('panel-khata-tbody').addEventListener('click', (e) => {
     const viewBtn = e.target.closest('[data-view-khata-record]');
     if (viewBtn) openRecordDetailModal(Number(viewBtn.dataset.viewKhataRecord));
+  });
+  const timelineEl = document.getElementById('panel-activity-timeline');
+  const handleTimelineOpen = (e) => {
+    const recEl = e.target.closest('[data-timeline-record]');
+    if (recEl) {
+      openRecordDetailModal(Number(recEl.dataset.timelineRecord));
+      return;
+    }
+    const ordEl = e.target.closest('[data-timeline-order]');
+    if (ordEl) {
+      openOrderDetailModal(Number(ordEl.dataset.timelineOrder));
+    }
+  };
+  timelineEl.addEventListener('click', handleTimelineOpen);
+  timelineEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      handleTimelineOpen(e);
+    }
   });
   document.getElementById('btn-stmt-all-time').addEventListener('click', () => {
     document.getElementById('stmt-from-date').value = '';

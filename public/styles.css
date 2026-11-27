@@ -1466,6 +1466,20 @@ input[type='number'] {
   padding-bottom: 0;
 }
 
+.timeline-clickable {
+  cursor: pointer;
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin: -6px -8px 4px -8px;
+  transition: background 0.15s ease;
+}
+
+.timeline-clickable:hover,
+.timeline-clickable:focus-visible {
+  background: var(--surface-subtle);
+  outline: none;
+}
+
 .statement-paper {
   padding: 26px 28px;
 }
