@@ -1954,22 +1954,42 @@ function updateOrderDraftIndicators() {
   }
 }
 
+function getMaxSellerOrderQty(stock) {
+  return Math.floor(Math.max(0, Number(stock || 0)) * 0.5);
+}
+
 function addBookToPurchaseOrder(book, quantity = 1) {
   if (!isIbnAlArabiBook(book)) {
     return showToast('Only Ibn al-Arabi Foundation books can be ordered.', 'error');
   }
 
+  const isSeller = state.user?.role === 'seller';
+  const maxQty = isSeller ? getMaxSellerOrderQty(book.stock) : Infinity;
+  if (isSeller && maxQty < 1) {
+    return showToast(
+      `"${book.title}" has stock of ${Number(book.stock || 0)} and cannot be ordered (50% stock limit).`,
+      'error'
+    );
+  }
+
   const existing = state.orders.draftItems.find((item) => item.book_id === book.id);
   const discount = getIbnAlArabiDiscount();
   const unitPrice = Math.max(0, Math.round(Number(book.retail_price) || 0));
+  const addQty = Math.max(1, Math.round(Number(quantity) || 1));
 
   if (existing) {
-    existing.quantity += Math.max(1, Math.round(Number(quantity) || 1));
+    const nextQty = existing.quantity + addQty;
+    if (isSeller && nextQty > maxQty) {
+      existing.quantity = maxQty;
+      showToast(`Maximum 50% of stock (${maxQty} copies) allowed for "${book.title}".`, 'error');
+    } else {
+      existing.quantity = nextQty;
+    }
     existing.discount_percent = discount;
     existing.discounted_price = calcDiscountPrice(existing.unit_price, discount);
     existing.line_total = existing.discounted_price * existing.quantity;
   } else {
-    const qty = Math.max(1, Math.round(Number(quantity) || 1));
+    const qty = isSeller ? Math.min(addQty, maxQty) : addQty;
     const discountedPrice = calcDiscountPrice(unitPrice, discount);
     state.orders.draftItems.push({
       book_id: book.id,
@@ -2089,13 +2109,17 @@ function renderOrderDraftTable() {
       const titleFmt = getTextFormatting(item.title, item.language);
       const stockCls =
         item.stock > 0 ? 'badge-stock-ok' : item.stock < 0 ? 'badge-stock-low' : 'badge-stock-zero';
+      const maxAttr =
+        state.user?.role === 'seller'
+          ? `max="${getMaxSellerOrderQty(item.stock)}" title="Max 50% of stock (${getMaxSellerOrderQty(item.stock)} copies)"`
+          : '';
       return `
         <tr data-order-book-id="${item.book_id}">
           <td class="col-num">${idx + 1}</td>
           <td dir="${titleFmt.dir}" class="${titleFmt.cls}"><strong>${escapeHtml(item.title)}</strong></td>
           <td class="num-cell"><span class="badge ${stockCls}">${item.stock}</span></td>
           <td class="text-right">
-            <input type="number" class="control control-inline control-num" style="width: 76px;" min="1" step="1" data-order-qty="${item.book_id}" value="${item.quantity}" />
+            <input type="number" class="control control-inline control-num" style="width: 76px;" min="1" ${maxAttr} step="1" data-order-qty="${item.book_id}" value="${item.quantity}" />
           </td>
           <td class="num-cell">${formatRs(item.unit_price)}</td>
           <td class="num-cell">${item.discount_percent}%</td>
@@ -3543,7 +3567,16 @@ function bindEvents() {
     if (!bookId) return;
     const item = state.orders.draftItems.find((r) => r.book_id === bookId);
     if (!item) return;
-    item.quantity = Math.max(1, Math.round(Number(e.target.value) || 1));
+    let qty = Math.max(1, Math.round(Number(e.target.value) || 1));
+    if (state.user?.role === 'seller') {
+      const maxQty = getMaxSellerOrderQty(item.stock);
+      if (maxQty >= 1 && qty > maxQty) {
+        qty = maxQty;
+        e.target.value = String(qty);
+        showToast(`Maximum 50% of stock (${maxQty} copies) allowed for "${item.title}".`, 'error');
+      }
+    }
+    item.quantity = qty;
     item.line_total = item.discounted_price * item.quantity;
     const cell = document.querySelector(`[data-order-line-total="${bookId}"]`);
     if (cell) cell.innerHTML = `<strong>${formatRs(item.line_total)}</strong>`;

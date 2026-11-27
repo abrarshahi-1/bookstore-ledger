@@ -272,7 +272,7 @@ export async function onRequestPost({ request, env }) {
     const bookIds = Array.from(qtyByBook.keys());
     const placeholders = bookIds.map(() => '?').join(', ');
     const { results: bookRows } = await env.DB.prepare(
-      `SELECT id, title, publisher, retail_price, is_active
+      `SELECT id, title, publisher, retail_price, stock, is_active
        FROM books
        WHERE id IN (${placeholders})`
     )
@@ -294,6 +294,22 @@ export async function onRequestPost({ request, env }) {
           },
           400
         );
+      }
+
+      if (auth.user.role === 'seller') {
+        const stock = Math.max(0, Number(book.stock || 0));
+        const maxAllowed = Math.floor(stock * 0.5);
+        if (quantity > maxAllowed) {
+          return json(
+            {
+              error:
+                maxAllowed < 1
+                  ? `"${book.title}" has stock of ${stock}, so it cannot be ordered (sellers may order at most 50% of available stock).`
+                  : `"${book.title}" has stock of ${stock}. Sellers can order at most ${maxAllowed} copies (50% of stock) per purchase order.`,
+            },
+            400
+          );
+        }
       }
 
       const unitPrice = Math.max(0, Math.round(Number(book.retail_price) || 0));
