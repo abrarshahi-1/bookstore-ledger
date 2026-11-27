@@ -464,3 +464,79 @@ export async function onRequestPut({ request, env }) {
     return json({ error: 'Failed to update purchase order', details: err.message }, 500);
   }
 }
+
+export async function onRequestDelete({ request, env }) {
+  try {
+    const auth = await requireAuth(request, env);
+    if (auth.errorResponse) return auth.errorResponse;
+    await Promise.all([
+      ensureBookStockSchema(env.DB),
+      ensurePurchaseOrderSchema(env.DB),
+      ensureSellerFinanceSchema(env.DB),
+    ]);
+
+    const url = new URL(request.url);
+    const id = Number(url.searchParams.get('id'));
+    if (!Number.isInteger(id) || id <= 0) {
+      return json({ error: 'Valid purchase order ID is required.' }, 400);
+    }
+
+    const existing = await fetchSingleOrder(env.DB, id);
+    if (!existing) {
+      return json({ error: 'Purchase order not found.' }, 404);
+    }
+    const { order } = existing;
+
+    if (auth.user.role === 'seller') {
+      if (Number(order.seller_id) !== Number(auth.user.seller_id)) {
+        return json({ error: 'Access denied.' }, 403);
+      }
+      if (order.status === 'Approved') {
+        return json(
+          { error: 'Approved purchase orders cannot be deleted by a seller. Contact Admin.' },
+          403
+        );
+      }
+    }
+
+    const stmts = [
+      env.DB.prepare('UPDATE seller_payments SET order_id = NULL WHERE order_id = ?').bind(id),
+    ];
+
+    // If approved and still linked to a Seller Khata record, restore stock once and remove that record
+    if (order.status === 'Approved' && order.linked_record_id) {
+      const linkedId = Number(order.linked_record_id);
+      const { results: recItems } = await env.DB.prepare(
+        'SELECT book_id, SUM(copies) AS copies FROM record_items WHERE record_id = ? GROUP BY book_id'
+      )
+        .bind(linkedId)
+        .all();
+
+      for (const row of recItems || []) {
+        const copies = Number(row.copies || 0);
+        if (copies > 0) {
+          stmts.push(
+            env.DB.prepare('UPDATE books SET stock = stock + ? WHERE id = ?').bind(
+              copies,
+              row.book_id
+            )
+          );
+        }
+      }
+      stmts.push(
+        env.DB.prepare('DELETE FROM record_items WHERE record_id = ?').bind(linkedId),
+        env.DB.prepare('DELETE FROM monthly_records WHERE id = ?').bind(linkedId)
+      );
+    }
+
+    stmts.push(
+      env.DB.prepare('DELETE FROM purchase_order_items WHERE order_id = ?').bind(id),
+      env.DB.prepare('DELETE FROM purchase_orders WHERE id = ?').bind(id)
+    );
+
+    await env.DB.batch(stmts);
+    return json({ deleted: true, id });
+  } catch (err) {
+    return json({ error: 'Failed to delete purchase order', details: err.message }, 500);
+  }
+}

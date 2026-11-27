@@ -2160,6 +2160,11 @@ function renderOrdersTable() {
                   ? `<button type="button" class="btn btn-danger-outline btn-sm" data-cancel-order="${o.id}">Cancel</button>`
                   : ''
               }
+              ${
+                isAdmin || o.status !== 'Approved'
+                  ? `<button type="button" class="btn btn-danger-outline btn-sm" data-delete-order="${o.id}">Delete</button>`
+                  : ''
+              }
             </div>
           </td>
         </tr>
@@ -2235,6 +2240,9 @@ async function openOrderDetailModal(orderId) {
 
     document.getElementById('btn-modal-cancel-order').classList.toggle('hidden', !isPending);
     document
+      .getElementById('btn-modal-delete-order')
+      .classList.toggle('hidden', !(isAdmin || order.status !== 'Approved'));
+    document
       .getElementById('btn-modal-approve-order')
       .classList.toggle('hidden', !(isAdmin && isPending));
 
@@ -2268,6 +2276,28 @@ async function handleOrderAction(orderId, action) {
         : `Order #${orderId} cancelled.`,
       'success'
     );
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function deletePurchaseOrder(orderId, orderObj = null) {
+  const known = orderObj || state.orders.list.find((o) => Number(o.id) === Number(orderId));
+  const msg =
+    known?.status === 'Approved'
+      ? `Permanently delete Purchase Order #${orderId}? Its linked Seller Khata entry will also be deleted and book stock restored.`
+      : `Permanently delete Purchase Order #${orderId}?`;
+  if (!confirm(msg)) return;
+
+  try {
+    await apiFetch(`/api/orders?id=${orderId}`, { method: 'DELETE' });
+    document.getElementById('order-modal').classList.add('hidden');
+    state.orders.activeDetail = null;
+    await Promise.all([loadOrders(), loadBooks(), loadSellers()]);
+    if (state.activeView === 'account' && state.account.selectedSellerId) {
+      await loadSellerPanel(state.account.selectedSellerId);
+    }
+    showToast(`Purchase Order #${orderId} deleted.`, 'success');
   } catch (err) {
     showToast(err.message, 'error');
   }
@@ -2528,6 +2558,11 @@ function renderAccountTransactions(data) {
                 ${
                   isAdmin && inv.status === 'Approved' && bal > 0
                     ? `<button type="button" class="btn btn-primary btn-sm" data-pay-order="${inv.id}">Pay</button>`
+                    : ''
+                }
+                ${
+                  isAdmin || inv.status !== 'Approved'
+                    ? `<button type="button" class="btn btn-danger-outline btn-sm" data-delete-order="${inv.id}">Delete</button>`
                     : ''
                 }
               </div>
@@ -3432,6 +3467,12 @@ function bindEvents() {
       handleOrderAction(Number(cancelBtn.dataset.cancelOrder), 'cancel');
       return;
     }
+    const delBtn = e.target.closest('[data-delete-order]');
+    if (delBtn) {
+      e.stopPropagation();
+      deletePurchaseOrder(Number(delBtn.dataset.deleteOrder));
+      return;
+    }
     const viewBtn = e.target.closest('[data-view-order]');
     if (viewBtn) {
       e.stopPropagation();
@@ -3486,6 +3527,13 @@ function bindEvents() {
     const payBtn = e.target.closest('[data-pay-order]');
     if (payBtn) {
       openPaymentModal(state.account.selectedSellerId, Number(payBtn.dataset.payOrder));
+      return;
+    }
+    const delBtn = e.target.closest('[data-delete-order]');
+    if (delBtn) {
+      const orderId = Number(delBtn.dataset.deleteOrder);
+      const invObj = state.account.data?.invoices?.find((inv) => Number(inv.id) === orderId);
+      deletePurchaseOrder(orderId, invObj);
       return;
     }
     const viewBtn = e.target.closest('[data-view-order]');
@@ -3570,6 +3618,11 @@ function bindEvents() {
   document.getElementById('btn-modal-approve-order').addEventListener('click', () => {
     if (state.orders.activeDetail) {
       handleOrderAction(state.orders.activeDetail.order.id, 'approve');
+    }
+  });
+  document.getElementById('btn-modal-delete-order').addEventListener('click', () => {
+    if (state.orders.activeDetail) {
+      deletePurchaseOrder(state.orders.activeDetail.order.id, state.orders.activeDetail.order);
     }
   });
   document.getElementById('btn-modal-cancel-order').addEventListener('click', () => {
