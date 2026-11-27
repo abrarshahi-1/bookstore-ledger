@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@400;500;600;700&family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261127h" />
+  <link rel="stylesheet" href="/styles.css?v=20261127i" />
 </head>
 <body>
   <!-- ==================== AUTHENTICATION SCREEN ==================== -->
@@ -80,6 +80,7 @@
             <button class="tab-btn active" data-view="builder" role="tab" aria-selected="true">Monthly Record Builder</button>
             <button class="tab-btn" data-view="catalog" role="tab" aria-selected="false">Master Book Catalog</button>
             <button class="tab-btn" data-view="ledgers" role="tab" aria-selected="false">Seller Khata</button>
+            <button class="tab-btn" data-view="orders" role="tab" aria-selected="false">Purchase Orders</button>
           </nav>
           <div class="user-chip">
             <span id="user-role-badge" class="role-badge"></span>
@@ -284,6 +285,10 @@
               <option value="en">English (en)</option>
             </select>
           </div>
+          <div id="catalog-order-banner" class="draft-order-banner hidden">
+            <span><strong>Purchase Order Draft:</strong> <span id="catalog-order-summary">0 books</span> selected from Ibn al-Arabi Foundation.</span>
+            <button type="button" id="btn-go-to-order" class="btn btn-primary btn-sm">Review &amp; Submit Order</button>
+          </div>
         </div>
 
         <div class="card table-card">
@@ -361,6 +366,138 @@
               <tbody id="ledgers-tbody">
                 <tr class="empty-row">
                   <td colspan="8">Loading saved monthly records...</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 4: PURCHASE ORDERS (IBN AL-ARABI FOUNDATION) ==================== -->
+      <section id="view-orders" class="view hidden" aria-labelledby="orders-heading">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 id="orders-heading" class="section-title">New Purchase Order — Ibn al-Arabi Foundation</h2>
+              <p class="muted">Order Ibn al-Arabi Foundation books with your invoice number and quantity.</p>
+            </div>
+            <div class="header-actions">
+              <button type="button" id="btn-clear-order" class="btn btn-ghost btn-sm">Clear Order</button>
+            </div>
+          </div>
+
+          <div class="form-grid order-meta-grid">
+            <div class="field" id="order-seller-field">
+              <label for="order-seller">Seller / Party</label>
+              <select id="order-seller" class="control"></select>
+            </div>
+            <div class="field">
+              <label for="order-invoice-no">Invoice No *</label>
+              <div class="input-group">
+                <input type="text" id="order-invoice-no" class="control" maxlength="60" placeholder="e.g. PO-20261127-001" />
+                <button type="button" id="btn-gen-invoice" class="btn btn-secondary btn-sm">Auto</button>
+              </div>
+            </div>
+            <div class="field">
+              <label for="order-date">Order Date</label>
+              <input type="date" id="order-date" class="control" />
+            </div>
+            <div class="field">
+              <label for="order-notes">Notes / Dispatch Reference (Optional)</label>
+              <input type="text" id="order-notes" class="control" placeholder="Courier, payment, or delivery instructions..." />
+            </div>
+          </div>
+        </div>
+
+        <div class="card selector-card">
+          <div class="field">
+            <label for="order-book-search">Add Ibn al-Arabi Foundation Book (Search Title in English, Urdu or Arabic)</label>
+            <div class="autocomplete-wrap">
+              <input type="text" id="order-book-search" class="control control-lg" placeholder="Search Ibn al-Arabi Foundation books (e.g., Fusus, Futuhat, فصوص, 101)..." autocomplete="off" />
+              <div id="order-autocomplete-list" class="autocomplete-dropdown hidden" role="listbox"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card table-card">
+          <div class="table-responsive">
+            <table class="ledger-table" id="order-draft-table">
+              <thead>
+                <tr>
+                  <th class="col-num">#</th>
+                  <th>Title</th>
+                  <th style="width: 85px;" class="text-right">Stock</th>
+                  <th style="width: 100px;" class="text-right">Quantity</th>
+                  <th style="width: 110px;" class="text-right">Retail Price</th>
+                  <th style="width: 90px;" class="text-right">Disc %</th>
+                  <th style="width: 110px;" class="text-right">Net Price</th>
+                  <th style="width: 120px;" class="text-right">Total Price</th>
+                  <th class="col-remove">Remove</th>
+                </tr>
+              </thead>
+              <tbody id="order-draft-tbody">
+                <tr class="empty-row">
+                  <td colspan="9">No books in this order yet. Search above or click <strong>+ Order</strong> in Master Book Catalog.</td>
+                </tr>
+              </tbody>
+              <tfoot>
+                <tr class="total-row">
+                  <td colspan="3" class="text-right"><strong>Total</strong></td>
+                  <td class="num-cell"><strong id="order-total-qty">0</strong></td>
+                  <td colspan="3"></td>
+                  <td class="num-cell grand-total-cell"><strong id="order-grand-total">Rs 0</strong></td>
+                  <td></td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          <div class="builder-actions">
+            <div class="builder-actions-left">
+              <span class="muted">Publisher discount applies automatically.</span>
+            </div>
+            <div class="builder-actions-right">
+              <button type="button" id="btn-print-draft-order" class="btn btn-secondary">Print Order</button>
+              <button type="button" id="btn-submit-order" class="btn btn-primary">Submit Purchase Order</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="section-title">Submitted Purchase Orders</h3>
+              <p class="muted" id="orders-list-subtitle">Track submitted Ibn al-Arabi Foundation purchase orders.</p>
+            </div>
+            <div class="header-actions">
+              <select id="orders-seller-filter" class="control control-narrow">
+                <option value="">All Sellers</option>
+              </select>
+              <select id="orders-status-filter" class="control control-narrow">
+                <option value="">All Statuses</option>
+                <option value="Pending">Pending</option>
+                <option value="Approved">Approved</option>
+                <option value="Cancelled">Cancelled</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="table-responsive">
+            <table class="ledger-table" id="orders-table">
+              <thead>
+                <tr>
+                  <th style="width: 72px;">PO #</th>
+                  <th>Invoice No</th>
+                  <th style="width: 115px;">Date</th>
+                  <th>Seller</th>
+                  <th style="width: 95px;" class="text-right">Quantity</th>
+                  <th style="width: 135px;" class="text-right">Grand Total</th>
+                  <th style="width: 110px;">Status</th>
+                  <th style="width: 230px;" class="text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="orders-tbody">
+                <tr class="empty-row">
+                  <td colspan="8">Loading purchase orders...</td>
                 </tr>
               </tbody>
             </table>
@@ -514,6 +651,27 @@
     </div>
   </div>
 
+  <!-- ==================== MODAL: PURCHASE ORDER DETAIL ==================== -->
+  <div id="order-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="order-modal-title">
+    <div class="modal modal-xl">
+      <div class="modal-header">
+        <div>
+          <h3 id="order-modal-title">Purchase Order</h3>
+          <p id="order-modal-subtitle" class="muted"></p>
+        </div>
+        <button type="button" class="icon-btn" data-close-modal="order-modal" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body" id="order-modal-body"></div>
+      <div class="modal-footer record-modal-footer">
+        <button type="button" id="btn-modal-cancel-order" class="btn btn-danger-outline">Cancel Order</button>
+        <div class="modal-footer-right">
+          <button type="button" id="btn-modal-print-order" class="btn btn-secondary">Print Purchase Order</button>
+          <button type="button" id="btn-modal-approve-order" class="btn btn-primary">Approve &amp; Post to Khata</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== MODAL: BOOK KHATA HISTORY ==================== -->
   <div id="book-history-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="book-history-title">
     <div class="modal modal-lg">
@@ -565,6 +723,6 @@
   <!-- Toast Container -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="/app.js?v=20261127h"></script>
+  <script src="/app.js?v=20261127i"></script>
 </body>
 </html>

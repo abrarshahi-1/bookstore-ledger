@@ -28,6 +28,13 @@ const state = {
     sellerSummaries: [],
     activeDetail: null,
   },
+  orders: {
+    draftItems: [],
+    list: [],
+    activeDetail: null,
+    acMatches: [],
+    acIndex: -1,
+  },
 };
 
 // -------------------- Utilities --------------------
@@ -159,6 +166,11 @@ function resetClientDataState() {
   state.ledgers.records = [];
   state.ledgers.sellerSummaries = [];
   state.ledgers.activeDetail = null;
+  state.orders.draftItems = [];
+  state.orders.list = [];
+  state.orders.activeDetail = null;
+  state.orders.acMatches = [];
+  state.orders.acIndex = -1;
   document.getElementById('editing-banner').classList.add('hidden');
   document.getElementById('ledger-seller-filter').value = '';
   document.getElementById('ledger-month-filter').value = '';
@@ -167,6 +179,13 @@ function resetClientDataState() {
   document.getElementById('catalog-publisher-filter').value = '';
   document.getElementById('catalog-lang-filter').value = '';
   document.getElementById('btn-print-catalog').classList.add('hidden');
+  document.getElementById('catalog-order-banner').classList.add('hidden');
+  document.getElementById('order-invoice-no').value = '';
+  document.getElementById('order-notes').value = '';
+  document.getElementById('order-book-search').value = '';
+  document.getElementById('orders-seller-filter').value = '';
+  document.getElementById('orders-status-filter').value = '';
+  document.getElementById('orders-tbody').innerHTML = '';
   document.getElementById('book-search-input').value = '';
   document.getElementById('seller-summary-grid').innerHTML = '';
   document.getElementById('ledgers-tbody').innerHTML = '';
@@ -199,17 +218,28 @@ function applyRoleUI() {
   const builderTab = document.querySelector('.tab-btn[data-view="builder"]');
   const catalogTab = document.querySelector('.tab-btn[data-view="catalog"]');
   const ledgersTab = document.querySelector('.tab-btn[data-view="ledgers"]');
+  const ordersTab = document.querySelector('.tab-btn[data-view="orders"]');
   builderTab.classList.toggle('hidden', !isAdmin);
   catalogTab.classList.remove('hidden');
   ledgersTab.textContent = isAdmin ? 'Seller Khata' : 'My Ledgers';
+  ordersTab.classList.remove('hidden');
 
-  // Catalog view controls (read-only for sellers)
+  // Catalog view controls (read-only + order for sellers)
   document.getElementById('catalog-admin-actions').classList.toggle('hidden', !isAdmin);
-  document.getElementById('catalog-actions-col').classList.toggle('hidden', !isAdmin);
+  const actionsCol = document.getElementById('catalog-actions-col');
+  actionsCol.classList.remove('hidden');
+  actionsCol.textContent = isAdmin ? 'Actions' : 'Order';
   if (!isAdmin) {
     document.getElementById('add-book-form').classList.add('hidden');
     document.getElementById('bulk-import-status').classList.add('hidden');
   }
+
+  // Purchase orders controls
+  document.getElementById('order-seller-field').classList.toggle('hidden', !isAdmin);
+  document.getElementById('orders-seller-filter').classList.toggle('hidden', !isAdmin);
+  document.getElementById('orders-list-subtitle').textContent = isAdmin
+    ? 'Review, approve & post seller purchase orders for Ibn al-Arabi Foundation books.'
+    : 'Track your submitted Ibn al-Arabi Foundation purchase orders.';
 
   // Ledgers view controls
   document.getElementById('btn-manage-sellers').classList.toggle('hidden', !isAdmin);
@@ -236,6 +266,10 @@ async function enterAuthenticatedApp(user) {
 
   applyRoleUI();
 
+  document.getElementById('order-date').value = todayISO();
+  document.getElementById('order-invoice-no').value = suggestInvoiceNo();
+  renderOrderDraftTable();
+
   if (user.role === 'admin') {
     document.getElementById('builder-month').value = currentMonthLabel();
     document.getElementById('builder-date').value = todayISO();
@@ -248,12 +282,13 @@ async function enterAuthenticatedApp(user) {
     switchView(resolveInitialView(), false);
   } else {
     try {
-      await loadBooks();
+      await Promise.all([loadSellers(), loadBooks()]);
     } catch (err) {
       showToast(err.message, 'error');
     }
     const initial = resolveInitialView();
-    switchView(initial === 'catalog' ? 'catalog' : 'ledgers', false);
+    const sellerTarget = initial === 'catalog' || initial === 'orders' ? initial : 'ledgers';
+    switchView(sellerTarget, false);
   }
 }
 
@@ -271,7 +306,9 @@ async function handleLogout() {
 // -------------------- Navigation --------------------
 function switchView(viewName, updateHash = true) {
   const isSeller = state.user?.role === 'seller';
-  const valid = isSeller ? ['catalog', 'ledgers'] : ['builder', 'catalog', 'ledgers'];
+  const valid = isSeller
+    ? ['catalog', 'ledgers', 'orders']
+    : ['builder', 'catalog', 'ledgers', 'orders'];
   const fallback = isSeller ? 'ledgers' : 'builder';
   const target = valid.includes(viewName) ? viewName : fallback;
   state.activeView = target;
@@ -298,6 +335,9 @@ function switchView(viewName, updateHash = true) {
     renderCatalogTable();
   } else if (target === 'ledgers') {
     loadLedgers();
+  } else if (target === 'orders') {
+    renderOrderDraftTable();
+    loadOrders();
   }
 }
 
@@ -306,6 +346,7 @@ function resolveInitialView() {
   const path = window.location.pathname.replace(/^\/+/, '').trim();
   if (hash === 'catalog' || path === 'catalog') return 'catalog';
   if (hash === 'ledgers' || path === 'ledgers') return 'ledgers';
+  if (hash === 'orders' || path === 'orders') return 'orders';
   return 'builder';
 }
 
@@ -467,8 +508,12 @@ function getSelectedBuilderSeller() {
 function renderSellerDropdowns() {
   const builderSelect = document.getElementById('builder-seller');
   const ledgerSelect = document.getElementById('ledger-seller-filter');
+  const orderSelect = document.getElementById('order-seller');
+  const ordersFilterSelect = document.getElementById('orders-seller-filter');
   const prevBuilderVal = builderSelect.value;
   const prevLedgerVal = ledgerSelect.value;
+  const prevOrderVal = orderSelect.value;
+  const prevOrdersFilterVal = ordersFilterSelect.value;
 
   const optionsHtml = state.sellers
     .map((s) => {
@@ -479,6 +524,8 @@ function renderSellerDropdowns() {
 
   builderSelect.innerHTML = `<option value="">-- Select Seller --</option>${optionsHtml}`;
   ledgerSelect.innerHTML = `<option value="">All Sellers</option>${optionsHtml}`;
+  orderSelect.innerHTML = `<option value="">-- Select Seller --</option>${optionsHtml}`;
+  ordersFilterSelect.innerHTML = `<option value="">All Sellers</option>${optionsHtml}`;
 
   if (prevBuilderVal && state.sellers.some((s) => String(s.id) === String(prevBuilderVal))) {
     builderSelect.value = prevBuilderVal;
@@ -486,8 +533,18 @@ function renderSellerDropdowns() {
     builderSelect.value = String(state.sellers[0].id);
   }
 
+  if (prevOrderVal && state.sellers.some((s) => String(s.id) === String(prevOrderVal))) {
+    orderSelect.value = prevOrderVal;
+  } else if (state.sellers.length && !orderSelect.value) {
+    orderSelect.value = String(state.sellers[0].id);
+  }
+
   if (prevLedgerVal && state.sellers.some((s) => String(s.id) === String(prevLedgerVal))) {
     ledgerSelect.value = prevLedgerVal;
+  }
+
+  if (prevOrdersFilterVal && state.sellers.some((s) => String(s.id) === String(prevOrdersFilterVal))) {
+    ordersFilterSelect.value = prevOrdersFilterVal;
   }
 
   updateSellerMetaHint();
@@ -1173,7 +1230,7 @@ function renderCatalogTable() {
 
   if (!filtered.length) {
     tbody.innerHTML =
-      `<tr class="empty-row"><td colspan="${isAdmin ? 9 : 8}">No books match your search criteria.</td></tr>`;
+      `<tr class="empty-row"><td colspan="9">No books match your search criteria.</td></tr>`;
     return;
   }
 
@@ -1263,7 +1320,13 @@ function renderCatalogTable() {
               <button type="button" class="btn btn-danger-outline btn-sm" data-delete-book="${book.id}">Delete</button>
             </div>
           </td>`
-              : ''
+              : `<td class="text-right">
+            ${
+              isIbnAlArabiBook(book)
+                ? `<button type="button" class="btn btn-primary btn-sm" data-add-to-order="${book.id}">+ Order</button>`
+                : `<span class="muted">—</span>`
+            }
+          </td>`
           }
         </tr>
       `;
@@ -1695,6 +1758,494 @@ function buildInvoiceDataFromDetail(detail) {
   };
 }
 
+// -------------------- View 4: Purchase Orders (Ibn al-Arabi Foundation) --------------------
+const IBN_AL_ARABI_PUBLISHER = 'ibn al-arabi foundation';
+
+function isIbnAlArabiBook(book) {
+  return String(book?.publisher || '').trim().toLowerCase() === IBN_AL_ARABI_PUBLISHER;
+}
+
+function getIbnAlArabiDiscount() {
+  const sampleBook = state.books.find((b) => isIbnAlArabiBook(b));
+  if (
+    sampleBook &&
+    sampleBook.publisher_discount !== null &&
+    sampleBook.publisher_discount !== undefined
+  ) {
+    return Number(sampleBook.publisher_discount);
+  }
+  const pubDisc = getPublisherDiscountByName('Ibn al-Arabi Foundation');
+  if (pubDisc !== null) return pubDisc;
+  const sellerId =
+    state.user?.role === 'seller'
+      ? Number(state.user.seller_id)
+      : Number(document.getElementById('order-seller')?.value);
+  const seller = state.sellers.find((s) => s.id === sellerId);
+  return seller && seller.default_discount !== undefined ? Number(seller.default_discount) : 40;
+}
+
+function suggestInvoiceNo() {
+  const stamp = todayISO().replace(/-/g, '');
+  const seq = String(Math.floor(100 + Math.random() * 900));
+  return `PO-${stamp}-${seq}`;
+}
+
+function updateOrderDraftIndicators() {
+  const totalBooks = state.orders.draftItems.length;
+  const totalQty = state.orders.draftItems.reduce((sum, r) => sum + r.quantity, 0);
+
+  const ordersTab = document.querySelector('.tab-btn[data-view="orders"]');
+  if (ordersTab) {
+    ordersTab.textContent = totalBooks > 0 ? `Purchase Orders (${totalQty})` : 'Purchase Orders';
+  }
+
+  const banner = document.getElementById('catalog-order-banner');
+  const summaryEl = document.getElementById('catalog-order-summary');
+  if (banner && summaryEl) {
+    banner.classList.toggle('hidden', totalBooks === 0);
+    summaryEl.textContent = `${totalBooks} title(s), ${totalQty} copy/copies`;
+  }
+}
+
+function addBookToPurchaseOrder(book, quantity = 1) {
+  if (!isIbnAlArabiBook(book)) {
+    return showToast('Only Ibn al-Arabi Foundation books can be ordered.', 'error');
+  }
+
+  const existing = state.orders.draftItems.find((item) => item.book_id === book.id);
+  const discount = getIbnAlArabiDiscount();
+  const unitPrice = Math.max(0, Math.round(Number(book.retail_price) || 0));
+
+  if (existing) {
+    existing.quantity += Math.max(1, Math.round(Number(quantity) || 1));
+    existing.discount_percent = discount;
+    existing.discounted_price = calcDiscountPrice(existing.unit_price, discount);
+    existing.line_total = existing.discounted_price * existing.quantity;
+  } else {
+    const qty = Math.max(1, Math.round(Number(quantity) || 1));
+    const discountedPrice = calcDiscountPrice(unitPrice, discount);
+    state.orders.draftItems.push({
+      book_id: book.id,
+      title: book.title,
+      language: book.language || 'ur',
+      stock: Number(book.stock || 0),
+      quantity: qty,
+      unit_price: unitPrice,
+      discount_percent: discount,
+      discounted_price: discountedPrice,
+      line_total: discountedPrice * qty,
+    });
+  }
+
+  renderOrderDraftTable();
+  const input = document.getElementById('order-book-search');
+  if (input) {
+    input.value = '';
+    applyAutoDir(input);
+  }
+  closeOrderAutocomplete();
+  showToast(`Added "${book.title}" to Purchase Order.`, 'success');
+}
+
+function closeOrderAutocomplete() {
+  state.orders.acMatches = [];
+  state.orders.acIndex = -1;
+  const listEl = document.getElementById('order-autocomplete-list');
+  if (listEl) listEl.classList.add('hidden');
+}
+
+function renderOrderAutocomplete(query) {
+  const listEl = document.getElementById('order-autocomplete-list');
+  const q = query.trim().toLowerCase();
+  if (!q) {
+    closeOrderAutocomplete();
+    return;
+  }
+
+  const matches = state.books
+    .filter((b) => isIbnAlArabiBook(b) && b.title.toLowerCase().includes(q))
+    .slice(0, 25);
+
+  state.orders.acMatches = matches;
+  state.orders.acIndex = matches.length ? 0 : -1;
+
+  if (!matches.length) {
+    listEl.innerHTML = `<div class="ac-empty"><span>No Ibn al-Arabi Foundation books match "${escapeHtml(query)}".</span></div>`;
+    listEl.classList.remove('hidden');
+    return;
+  }
+
+  listEl.innerHTML = matches
+    .map((book, index) => {
+      const titleFmt = getTextFormatting(book.title, book.language);
+      const stockNum = Number(book.stock || 0);
+      const stockCls =
+        stockNum > 0 ? 'badge-stock-ok' : stockNum < 0 ? 'badge-stock-low' : 'badge-stock-zero';
+      return `
+        <div class="ac-item ${index === 0 ? 'active' : ''}" data-order-ac-index="${index}" role="option">
+          <div class="ac-main">
+            <div class="ac-title ${titleFmt.cls}" dir="${titleFmt.dir}">${escapeHtml(book.title)}</div>
+          </div>
+          <div class="ac-meta">
+            <span class="badge ${stockCls}">Stock: ${stockNum}</span>
+            <span class="badge badge-${book.language}">${book.language.toUpperCase()}</span>
+            <span class="ac-price">${formatRs(book.retail_price)}</span>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  listEl.classList.remove('hidden');
+}
+
+function highlightOrderAutocomplete(nextIndex) {
+  const matches = state.orders.acMatches;
+  if (!matches.length) return;
+  const bounded = (nextIndex + matches.length) % matches.length;
+  state.orders.acIndex = bounded;
+  document.querySelectorAll('#order-autocomplete-list .ac-item').forEach((el, idx) => {
+    const active = idx === bounded;
+    el.classList.toggle('active', active);
+    if (active) el.scrollIntoView({ block: 'nearest' });
+  });
+}
+
+function updateOrderDraftTotals() {
+  let totalQty = 0;
+  let grandTotal = 0;
+  for (const r of state.orders.draftItems) {
+    totalQty += r.quantity;
+    grandTotal += r.line_total;
+  }
+  document.getElementById('order-total-qty').textContent = totalQty.toLocaleString('en-PK');
+  document.getElementById('order-grand-total').textContent = formatRs(grandTotal);
+  updateOrderDraftIndicators();
+}
+
+function renderOrderDraftTable() {
+  const tbody = document.getElementById('order-draft-tbody');
+  if (!tbody) return;
+
+  if (!state.orders.draftItems.length) {
+    tbody.innerHTML = `
+      <tr class="empty-row">
+        <td colspan="9">No books in this order yet. Search above or click <strong>+ Order</strong> in Master Book Catalog.</td>
+      </tr>
+    `;
+    updateOrderDraftTotals();
+    return;
+  }
+
+  tbody.innerHTML = state.orders.draftItems
+    .map((item, idx) => {
+      const titleFmt = getTextFormatting(item.title, item.language);
+      const stockCls =
+        item.stock > 0 ? 'badge-stock-ok' : item.stock < 0 ? 'badge-stock-low' : 'badge-stock-zero';
+      return `
+        <tr data-order-book-id="${item.book_id}">
+          <td class="col-num">${idx + 1}</td>
+          <td dir="${titleFmt.dir}" class="${titleFmt.cls}"><strong>${escapeHtml(item.title)}</strong></td>
+          <td class="num-cell"><span class="badge ${stockCls}">${item.stock}</span></td>
+          <td class="text-right">
+            <input type="number" class="control control-inline control-num" style="width: 76px;" min="1" step="1" data-order-qty="${item.book_id}" value="${item.quantity}" />
+          </td>
+          <td class="num-cell">${formatRs(item.unit_price)}</td>
+          <td class="num-cell">${item.discount_percent}%</td>
+          <td class="num-cell">${formatRs(item.discounted_price)}</td>
+          <td class="num-cell" data-order-line-total="${item.book_id}"><strong>${formatRs(item.line_total)}</strong></td>
+          <td class="col-remove">
+            <button type="button" class="icon-btn btn-remove-row" data-remove-order-book="${item.book_id}" title="Remove book" aria-label="Remove book">&times;</button>
+          </td>
+        </tr>
+      `;
+    })
+    .join('');
+
+  updateOrderDraftTotals();
+}
+
+async function submitPurchaseOrder() {
+  const invoiceNo = document.getElementById('order-invoice-no').value.trim();
+  const orderDate = document.getElementById('order-date').value || todayISO();
+  const notes = document.getElementById('order-notes').value.trim();
+  const isAdmin = state.user?.role === 'admin';
+  const sellerId = isAdmin
+    ? Number(document.getElementById('order-seller').value)
+    : Number(state.user?.seller_id);
+
+  if (isAdmin && !sellerId) return showToast('Please select a seller.', 'error');
+  if (!invoiceNo) return showToast('Please enter an Invoice No.', 'error');
+  if (!state.orders.draftItems.length) {
+    return showToast('Add at least one Ibn al-Arabi Foundation book before submitting.', 'error');
+  }
+
+  const btn = document.getElementById('btn-submit-order');
+  btn.disabled = true;
+  btn.textContent = 'Submitting...';
+
+  try {
+    const res = await apiFetch('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify({
+        seller_id: isAdmin ? sellerId : undefined,
+        invoice_no: invoiceNo,
+        order_date: orderDate,
+        notes,
+        items: state.orders.draftItems.map((item) => ({
+          book_id: item.book_id,
+          quantity: item.quantity,
+        })),
+      }),
+    });
+
+    state.orders.draftItems = [];
+    document.getElementById('order-invoice-no').value = suggestInvoiceNo();
+    document.getElementById('order-notes').value = '';
+    renderOrderDraftTable();
+    await loadOrders();
+    showToast(`Purchase Order Invoice #${res.order.invoice_no} submitted.`, 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Submit Purchase Order';
+  }
+}
+
+async function loadOrders() {
+  const params = new URLSearchParams();
+  if (state.user?.role === 'admin') {
+    const sellerId = document.getElementById('orders-seller-filter').value;
+    if (sellerId) params.set('seller_id', sellerId);
+  }
+  const status = document.getElementById('orders-status-filter').value;
+  if (status) params.set('status', status);
+
+  const query = params.toString() ? `?${params.toString()}` : '';
+  const data = await apiFetch(`/api/orders${query}`);
+  state.orders.list = data.orders || [];
+  renderOrdersTable();
+}
+
+function renderOrdersTable() {
+  const tbody = document.getElementById('orders-tbody');
+  if (!tbody) return;
+  const isAdmin = state.user?.role === 'admin';
+
+  if (!state.orders.list.length) {
+    tbody.innerHTML =
+      '<tr class="empty-row"><td colspan="8">No purchase orders found.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = state.orders.list
+    .map((o) => {
+      const statusLower = String(o.status || 'Pending').toLowerCase();
+      const statusCls = `badge-status-${statusLower}`;
+      const isPending = o.status === 'Pending';
+      return `
+        <tr class="clickable-row" data-open-order="${o.id}">
+          <td class="num"><strong>#${o.id}</strong></td>
+          <td><strong>${escapeHtml(o.invoice_no)}</strong></td>
+          <td class="num">${escapeHtml(o.order_date)}</td>
+          <td>
+            <strong>${escapeHtml(o.seller_name)}</strong>
+            ${o.seller_urdu_name ? `<div class="muted font-urdu" dir="rtl" style="font-size:12.5px; line-height:1.7;">${escapeHtml(o.seller_urdu_name)}</div>` : ''}
+          </td>
+          <td class="num-cell">${Number(o.total_quantity || 0).toLocaleString('en-PK')} (${Number(o.item_count || 0)} titles)</td>
+          <td class="num-cell"><strong>${formatRs(o.grand_total)}</strong></td>
+          <td><span class="badge ${statusCls}">${escapeHtml(o.status)}</span></td>
+          <td class="text-right">
+            <div class="row-actions">
+              <button type="button" class="btn btn-secondary btn-sm" data-view-order="${o.id}">View</button>
+              ${
+                isAdmin && isPending
+                  ? `<button type="button" class="btn btn-primary btn-sm" data-approve-order="${o.id}">Approve</button>`
+                  : ''
+              }
+              ${
+                isPending
+                  ? `<button type="button" class="btn btn-danger-outline btn-sm" data-cancel-order="${o.id}">Cancel</button>`
+                  : ''
+              }
+            </div>
+          </td>
+        </tr>
+      `;
+    })
+    .join('');
+}
+
+async function openOrderDetailModal(orderId) {
+  try {
+    const data = await apiFetch(`/api/orders?id=${orderId}`);
+    state.orders.activeDetail = data;
+    const { order, items } = data;
+    const isAdmin = state.user?.role === 'admin';
+    const isPending = order.status === 'Pending';
+
+    document.getElementById('order-modal-title').textContent =
+      `Purchase Order #${order.id} — Invoice ${order.invoice_no}`;
+    document.getElementById('order-modal-subtitle').textContent =
+      `${order.seller_name} • ${order.order_date} • Status: ${order.status}${order.linked_record_id ? ` (Khata #${order.linked_record_id})` : ''}`;
+
+    let totalQty = 0;
+    const rowsHtml = items
+      .map((item, idx) => {
+        totalQty += Number(item.quantity) || 0;
+        const titleFmt = getTextFormatting(item.title, item.language);
+        return `
+          <tr>
+            <td class="col-num">${idx + 1}</td>
+            <td dir="${titleFmt.dir}" class="${titleFmt.cls}"><strong>${escapeHtml(item.title)}</strong></td>
+            <td class="num-cell">${item.quantity}</td>
+            <td class="num-cell">${formatRs(item.unit_price)}</td>
+            <td class="num-cell">${item.discount_percent}%</td>
+            <td class="num-cell">${formatRs(item.discounted_price)}</td>
+            <td class="num-cell"><strong>${formatRs(item.line_total)}</strong></td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    document.getElementById('order-modal-body').innerHTML = `
+      ${order.notes ? `<div class="status-banner" style="background: var(--surface-subtle); border-color: var(--border); color: var(--text);"><strong>Notes:</strong> ${escapeHtml(order.notes)}</div>` : ''}
+      <div class="table-responsive">
+        <table class="ledger-table">
+          <thead>
+            <tr>
+              <th class="col-num">#</th>
+              <th>Title (Ibn al-Arabi Foundation)</th>
+              <th class="text-right">Quantity</th>
+              <th class="text-right">Retail Price</th>
+              <th class="text-right">Disc %</th>
+              <th class="text-right">Net Price</th>
+              <th class="text-right">Total</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+          <tfoot>
+            <tr class="total-row">
+              <td colspan="2" class="text-right"><strong>Total</strong></td>
+              <td class="num-cell"><strong>${totalQty.toLocaleString('en-PK')}</strong></td>
+              <td colspan="3"></td>
+              <td class="num-cell grand-total-cell"><strong>${formatRs(order.grand_total)}</strong></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    `;
+
+    document.getElementById('btn-modal-cancel-order').classList.toggle('hidden', !isPending);
+    document
+      .getElementById('btn-modal-approve-order')
+      .classList.toggle('hidden', !(isAdmin && isPending));
+
+    document.getElementById('order-modal').classList.remove('hidden');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function handleOrderAction(orderId, action) {
+  const msg =
+    action === 'approve'
+      ? `Approve Purchase Order #${orderId} and post it to Seller Khata (deducting stock)?`
+      : `Cancel Purchase Order #${orderId}?`;
+  if (!confirm(msg)) return;
+
+  try {
+    const res = await apiFetch('/api/orders', {
+      method: 'PUT',
+      body: JSON.stringify({ id: orderId, action }),
+    });
+    document.getElementById('order-modal').classList.add('hidden');
+    state.orders.activeDetail = null;
+    await Promise.all([loadOrders(), loadBooks()]);
+    showToast(
+      action === 'approve'
+        ? `Order #${orderId} approved & posted to Seller Khata (#${res.order.linked_record_id}).`
+        : `Order #${orderId} cancelled.`,
+      'success'
+    );
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+function printPurchaseOrder(orderData) {
+  if (!orderData.items || !orderData.items.length) {
+    showToast('Add at least one book to print the purchase order.', 'error');
+    return;
+  }
+
+  let totalQty = 0;
+  let grandTotal = 0;
+  const rowsHtml = orderData.items
+    .map((item, i) => {
+      const qty = Number(item.quantity) || 0;
+      totalQty += qty;
+      grandTotal += Number(item.line_total) || 0;
+      const titleFmt = getTextFormatting(item.title, item.language);
+      return `
+        <tr>
+          <td class="center">${i + 1}</td>
+          <td dir="${titleFmt.dir}" class="${titleFmt.cls}">${escapeHtml(item.title)}</td>
+          <td class="num">${qty}</td>
+          <td class="num">${formatRs(item.unit_price)}</td>
+          <td class="num">${item.discount_percent}%</td>
+          <td class="num">${formatRs(item.discounted_price)}</td>
+          <td class="num"><strong>${formatRs(item.line_total)}</strong></td>
+        </tr>
+      `;
+    })
+    .join('');
+
+  const printEl = document.getElementById('print-invoice');
+  printEl.innerHTML = `
+    <div class="inv-header">
+      <div>
+        <div class="inv-seller-en">${escapeHtml(orderData.seller_name)}</div>
+        ${orderData.seller_urdu_name ? `<div class="inv-seller-ur" dir="rtl">${escapeHtml(orderData.seller_urdu_name)}</div>` : ''}
+        <div style="font-size: 9.5pt; color: #333; margin-top: 2px;">Publisher: Ibn al-Arabi Foundation</div>
+      </div>
+      <div class="inv-meta">
+        <div class="inv-type-badge">Purchase Order</div>
+        <div><strong>Invoice No:</strong> ${escapeHtml(orderData.invoice_no)}</div>
+        <div><strong>Date:</strong> ${escapeHtml(orderData.order_date)}</div>
+        ${orderData.status ? `<div><strong>Status:</strong> ${escapeHtml(orderData.status)}</div>` : ''}
+      </div>
+    </div>
+
+    <table class="inv-table">
+      <thead>
+        <tr>
+          <th class="center" style="width: 30px;">#</th>
+          <th>Book Title (Ibn al-Arabi Foundation)</th>
+          <th class="num" style="width: 60px;">Qty</th>
+          <th class="num" style="width: 72px;">Price</th>
+          <th class="num" style="width: 56px;">Disc %</th>
+          <th class="num" style="width: 76px;">Net Price</th>
+          <th class="num" style="width: 90px;">Total Price</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+      <tfoot>
+        <tr class="inv-total-row">
+          <td colspan="2" style="text-align: right;">GRAND TOTAL</td>
+          <td class="num">${totalQty}</td>
+          <td colspan="3"></td>
+          <td class="num">${formatRs(grandTotal)}</td>
+        </tr>
+      </tfoot>
+    </table>
+    ${orderData.notes ? `<div class="inv-notes"><strong>Notes:</strong> ${escapeHtml(orderData.notes)}</div>` : ''}
+  `;
+
+  printWithDocumentTitle(`Kitab Khata - PO ${orderData.invoice_no}`);
+}
+
 // -------------------- Event Binding & Boot --------------------
 function bindEvents() {
   // Top navigation tabs
@@ -1793,7 +2344,10 @@ function bindEvents() {
   });
 
   document.addEventListener('click', (e) => {
-    if (!e.target.closest('.autocomplete-wrap')) closeAutocomplete();
+    if (!e.target.closest('.autocomplete-wrap')) {
+      closeAutocomplete();
+      closeOrderAutocomplete();
+    }
   });
 
   // Builder: live line-item editing & remove
@@ -1981,8 +2535,15 @@ function bindEvents() {
   document.getElementById('catalog-publisher-filter').addEventListener('change', renderCatalogTable);
   document.getElementById('catalog-lang-filter').addEventListener('change', renderCatalogTable);
 
-  // Catalog: inline Edit / Save / Cancel / Delete & Book Khata History
+  // Catalog: inline Edit / Save / Cancel / Delete, Book Khata History & + Order
   document.getElementById('catalog-tbody').addEventListener('click', async (e) => {
+    const orderBtn = e.target.closest('[data-add-to-order]');
+    if (orderBtn) {
+      const book = state.books.find((b) => b.id === Number(orderBtn.dataset.addToOrder));
+      if (book) addBookToPurchaseOrder(book);
+      return;
+    }
+
     const historyBtn = e.target.closest('[data-book-history]');
     if (historyBtn) {
       openBookHistoryModal(Number(historyBtn.dataset.bookHistory));
@@ -2154,6 +2715,127 @@ function bindEvents() {
     if (!row) return;
     document.getElementById('book-history-modal').classList.add('hidden');
     openRecordDetailModal(Number(row.dataset.historyRecord));
+  });
+
+  // Purchase Orders: draft actions, autocomplete & history table
+  document.getElementById('btn-go-to-order').addEventListener('click', () => switchView('orders'));
+  document.getElementById('btn-gen-invoice').addEventListener('click', () => {
+    document.getElementById('order-invoice-no').value = suggestInvoiceNo();
+  });
+  document.getElementById('btn-clear-order').addEventListener('click', () => {
+    state.orders.draftItems = [];
+    renderOrderDraftTable();
+  });
+
+  const orderSearchInput = document.getElementById('order-book-search');
+  orderSearchInput.addEventListener('input', () => {
+    applyAutoDir(orderSearchInput);
+    renderOrderAutocomplete(orderSearchInput.value);
+  });
+  orderSearchInput.addEventListener('keydown', (e) => {
+    const listEl = document.getElementById('order-autocomplete-list');
+    if (listEl.classList.contains('hidden')) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      highlightOrderAutocomplete(state.orders.acIndex + 1);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      highlightOrderAutocomplete(state.orders.acIndex - 1);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const chosen = state.orders.acMatches[state.orders.acIndex];
+      if (chosen) addBookToPurchaseOrder(chosen);
+    }
+  });
+
+  document.getElementById('order-autocomplete-list').addEventListener('click', (e) => {
+    const itemEl = e.target.closest('.ac-item');
+    if (!itemEl) return;
+    const idx = Number(itemEl.dataset.orderAcIndex);
+    const book = state.orders.acMatches[idx];
+    if (book) addBookToPurchaseOrder(book);
+  });
+
+  document.getElementById('order-draft-tbody').addEventListener('input', (e) => {
+    const bookId = Number(e.target.dataset.orderQty);
+    if (!bookId) return;
+    const item = state.orders.draftItems.find((r) => r.book_id === bookId);
+    if (!item) return;
+    item.quantity = Math.max(1, Math.round(Number(e.target.value) || 1));
+    item.line_total = item.discounted_price * item.quantity;
+    const cell = document.querySelector(`[data-order-line-total="${bookId}"]`);
+    if (cell) cell.innerHTML = `<strong>${formatRs(item.line_total)}</strong>`;
+    updateOrderDraftTotals();
+  });
+
+  document.getElementById('order-draft-tbody').addEventListener('click', (e) => {
+    const rmBtn = e.target.closest('[data-remove-order-book]');
+    if (!rmBtn) return;
+    const bookId = Number(rmBtn.dataset.removeOrderBook);
+    state.orders.draftItems = state.orders.draftItems.filter((r) => r.book_id !== bookId);
+    renderOrderDraftTable();
+  });
+
+  document.getElementById('btn-submit-order').addEventListener('click', submitPurchaseOrder);
+  document.getElementById('btn-print-draft-order').addEventListener('click', () => {
+    const isAdmin = state.user?.role === 'admin';
+    const sellerId = isAdmin
+      ? Number(document.getElementById('order-seller').value)
+      : Number(state.user?.seller_id);
+    const seller = state.sellers.find((s) => s.id === sellerId);
+    printPurchaseOrder({
+      seller_name: seller ? seller.name : state.user?.seller_name || 'Seller',
+      seller_urdu_name: seller ? seller.urdu_name : state.user?.seller_urdu_name || '',
+      invoice_no: document.getElementById('order-invoice-no').value.trim() || 'DRAFT',
+      order_date: document.getElementById('order-date').value || todayISO(),
+      notes: document.getElementById('order-notes').value.trim(),
+      items: state.orders.draftItems,
+    });
+  });
+
+  document.getElementById('orders-seller-filter').addEventListener('change', loadOrders);
+  document.getElementById('orders-status-filter').addEventListener('change', loadOrders);
+
+  document.getElementById('orders-tbody').addEventListener('click', (e) => {
+    const approveBtn = e.target.closest('[data-approve-order]');
+    if (approveBtn) {
+      e.stopPropagation();
+      handleOrderAction(Number(approveBtn.dataset.approveOrder), 'approve');
+      return;
+    }
+    const cancelBtn = e.target.closest('[data-cancel-order]');
+    if (cancelBtn) {
+      e.stopPropagation();
+      handleOrderAction(Number(cancelBtn.dataset.cancelOrder), 'cancel');
+      return;
+    }
+    const viewBtn = e.target.closest('[data-view-order]');
+    if (viewBtn) {
+      e.stopPropagation();
+      openOrderDetailModal(Number(viewBtn.dataset.viewOrder));
+      return;
+    }
+    const row = e.target.closest('tr[data-open-order]');
+    if (row) openOrderDetailModal(Number(row.dataset.openOrder));
+  });
+
+  document.getElementById('btn-modal-print-order').addEventListener('click', () => {
+    if (state.orders.activeDetail) {
+      printPurchaseOrder({
+        ...state.orders.activeDetail.order,
+        items: state.orders.activeDetail.items,
+      });
+    }
+  });
+  document.getElementById('btn-modal-approve-order').addEventListener('click', () => {
+    if (state.orders.activeDetail) {
+      handleOrderAction(state.orders.activeDetail.order.id, 'approve');
+    }
+  });
+  document.getElementById('btn-modal-cancel-order').addEventListener('click', () => {
+    if (state.orders.activeDetail) {
+      handleOrderAction(state.orders.activeDetail.order.id, 'cancel');
+    }
   });
 
   // Authentication forms & user bar actions

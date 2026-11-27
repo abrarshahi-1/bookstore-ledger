@@ -82,6 +82,35 @@ CREATE TABLE IF NOT EXISTS sessions (
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
+-- 7. Seller Purchase Orders (Ibn al-Arabi Foundation)
+CREATE TABLE IF NOT EXISTS purchase_orders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  invoice_no TEXT NOT NULL,
+  seller_id INTEGER NOT NULL,
+  order_date TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'Pending' CHECK (status IN ('Pending', 'Approved', 'Cancelled')),
+  grand_total INTEGER NOT NULL DEFAULT 0,
+  notes TEXT NOT NULL DEFAULT '',
+  linked_record_id INTEGER DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE RESTRICT,
+  FOREIGN KEY (linked_record_id) REFERENCES monthly_records(id) ON DELETE SET NULL
+);
+
+-- 8. Line Items per Purchase Order
+CREATE TABLE IF NOT EXISTS purchase_order_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id INTEGER NOT NULL,
+  book_id INTEGER NOT NULL,
+  quantity INTEGER NOT NULL DEFAULT 1,
+  unit_price INTEGER NOT NULL DEFAULT 0,
+  discount_percent REAL NOT NULL DEFAULT 40,
+  discounted_price INTEGER NOT NULL DEFAULT 0,
+  line_total INTEGER NOT NULL DEFAULT 0,
+  FOREIGN KEY (order_id) REFERENCES purchase_orders(id) ON DELETE CASCADE,
+  FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE RESTRICT
+);
+
 -- Performance Indexes
 CREATE INDEX IF NOT EXISTS idx_books_active_title ON books(is_active, title);
 CREATE INDEX IF NOT EXISTS idx_books_publisher ON books(publisher);
@@ -92,6 +121,9 @@ CREATE INDEX IF NOT EXISTS idx_record_items_book ON record_items(book_id);
 CREATE INDEX IF NOT EXISTS idx_users_seller ON users(seller_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token_hash);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_po_seller ON purchase_orders(seller_id);
+CREATE INDEX IF NOT EXISTS idx_po_date ON purchase_orders(order_date DESC);
+CREATE INDEX IF NOT EXISTS idx_po_items_order ON purchase_order_items(order_id);
 
 -- ============================================================
 -- Sample Seed Data (Sellers, Urdu/Arabic/English Books & Ledgers)

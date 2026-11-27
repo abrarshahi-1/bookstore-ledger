@@ -1,0 +1,424 @@
+import {
+  ensureBookStockSchema,
+  ensurePurchaseOrderSchema,
+  json,
+  requireAuth,
+} from '../../lib/auth.js';
+
+const ALLOWED_PUBLISHER = 'ibn al-arabi foundation';
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+function formatMonthLabelFromDate(isoDate) {
+  const m = /^(\d{4})-(\d{2})-\d{2}$/.exec(String(isoDate || '').trim());
+  if (m) {
+    const year = Number(m[1]);
+    const monthIdx = Number(m[2]) - 1;
+    if (monthIdx >= 0 && monthIdx < 12) {
+      return `${MONTH_NAMES[monthIdx]} ${year}`;
+    }
+  }
+  return new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+}
+
+function todayISO() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+async function fetchSingleOrder(db, orderId) {
+  const order = await db
+    .prepare(
+      `SELECT
+         po.id, po.invoice_no, po.seller_id, po.order_date, po.status,
+         po.grand_total, po.notes, po.linked_record_id, po.created_at,
+         s.name AS seller_name, s.urdu_name AS seller_urdu_name,
+         s.city AS seller_city, s.phone AS seller_phone
+       FROM purchase_orders po
+       JOIN sellers s ON s.id = po.seller_id
+       WHERE po.id = ?`
+    )
+    .bind(orderId)
+    .first();
+
+  if (!order) return null;
+
+  const { results: items } = await db
+    .prepare(
+      `SELECT
+         poi.id, poi.order_id, poi.book_id, poi.quantity,
+         poi.unit_price, poi.discount_percent, poi.discounted_price, poi.line_total,
+         b.title, b.publisher, b.language, b.stock
+       FROM purchase_order_items poi
+       JOIN books b ON b.id = poi.book_id
+       WHERE poi.order_id = ?
+       ORDER BY poi.id ASC`
+    )
+    .bind(orderId)
+    .all();
+
+  return { order, items: items || [] };
+}
+
+export async function onRequestGet({ request, env }) {
+  try {
+    const auth = await requireAuth(request, env);
+    if (auth.errorResponse) return auth.errorResponse;
+    await Promise.all([
+      ensureBookStockSchema(env.DB),
+      ensurePurchaseOrderSchema(env.DB),
+    ]);
+
+    const url = new URL(request.url);
+    const idParam = url.searchParams.get('id');
+
+    if (idParam !== null) {
+      const id = Number(idParam);
+      if (!Number.isInteger(id) || id <= 0) {
+        return json({ error: 'Valid purchase order ID is required.' }, 400);
+      }
+      const data = await fetchSingleOrder(env.DB, id);
+      if (!data) {
+        return json({ error: 'Purchase order not found.' }, 404);
+      }
+      if (
+        auth.user.role === 'seller' &&
+        Number(data.order.seller_id) !== Number(auth.user.seller_id)
+      ) {
+        return json({ error: 'Access denied. You can only view your own purchase orders.' }, 403);
+      }
+      return json(data);
+    }
+
+    const clauses = [];
+    const params = [];
+
+    if (auth.user.role === 'seller') {
+      clauses.push('po.seller_id = ?');
+      params.push(Number(auth.user.seller_id));
+    } else {
+      const sellerIdParam = url.searchParams.get('seller_id');
+      if (sellerIdParam && Number(sellerIdParam) > 0) {
+        clauses.push('po.seller_id = ?');
+        params.push(Number(sellerIdParam));
+      }
+    }
+
+    const statusParam = (url.searchParams.get('status') || '').trim();
+    if (statusParam && ['Pending', 'Approved', 'Cancelled'].includes(statusParam)) {
+      clauses.push('po.status = ?');
+      params.push(statusParam);
+    }
+
+    const whereSql = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+
+    const { results } = await env.DB.prepare(
+      `SELECT
+         po.id, po.invoice_no, po.seller_id, po.order_date, po.status,
+         po.grand_total, po.notes, po.linked_record_id, po.created_at,
+         s.name AS seller_name, s.urdu_name AS seller_urdu_name, s.city AS seller_city,
+         COALESCE(agg.total_quantity, 0) AS total_quantity,
+         COALESCE(agg.item_count, 0) AS item_count
+       FROM purchase_orders po
+       JOIN sellers s ON s.id = po.seller_id
+       LEFT JOIN (
+         SELECT order_id, SUM(quantity) AS total_quantity, COUNT(*) AS item_count
+         FROM purchase_order_items
+         GROUP BY order_id
+       ) agg ON agg.order_id = po.id
+       ${whereSql}
+       ORDER BY po.order_date DESC, po.id DESC`
+    )
+      .bind(...params)
+      .all();
+
+    return json({ orders: results || [] });
+  } catch (err) {
+    return json({ error: 'Failed to load purchase orders', details: err.message }, 500);
+  }
+}
+
+export async function onRequestPost({ request, env }) {
+  try {
+    const auth = await requireAuth(request, env);
+    if (auth.errorResponse) return auth.errorResponse;
+    await Promise.all([
+      ensureBookStockSchema(env.DB),
+      ensurePurchaseOrderSchema(env.DB),
+    ]);
+
+    const body = await request.json();
+    const sellerId =
+      auth.user.role === 'seller' ? Number(auth.user.seller_id) : Number(body.seller_id);
+    const invoiceNo = String(body.invoice_no || '').trim();
+    const orderDate = String(body.order_date || todayISO()).trim() || todayISO();
+    const notes = String(body.notes || '').trim();
+    const rawItems = Array.isArray(body.items) ? body.items : [];
+
+    if (!Number.isInteger(sellerId) || sellerId <= 0) {
+      return json({ error: 'Please select a valid seller.' }, 400);
+    }
+    if (!invoiceNo || invoiceNo.length > 60) {
+      return json({ error: 'Invoice No is required (up to 60 characters).' }, 400);
+    }
+    if (!rawItems.length) {
+      return json({ error: 'Add at least one Ibn al-Arabi Foundation book to the order.' }, 400);
+    }
+
+    const seller = await env.DB.prepare(
+      'SELECT id, name, default_discount FROM sellers WHERE id = ?'
+    )
+      .bind(sellerId)
+      .first();
+    if (!seller) {
+      return json({ error: 'Seller not found.' }, 404);
+    }
+
+    const duplicate = await env.DB.prepare(
+      `SELECT id FROM purchase_orders
+       WHERE seller_id = ? AND LOWER(invoice_no) = LOWER(?) AND status != 'Cancelled'`
+    )
+      .bind(sellerId, invoiceNo)
+      .first();
+    if (duplicate) {
+      return json(
+        { error: `Invoice No "${invoiceNo}" already exists for this seller.` },
+        409
+      );
+    }
+
+    const pubRow = await env.DB.prepare(
+      `SELECT default_discount FROM publishers WHERE LOWER(TRIM(name)) = ?`
+    )
+      .bind(ALLOWED_PUBLISHER)
+      .first();
+
+    const rawPubDisc =
+      pubRow && pubRow.default_discount !== null && pubRow.default_discount !== undefined
+        ? Number(pubRow.default_discount)
+        : Number(seller.default_discount ?? 40);
+    const discountPercent = Number.isFinite(rawPubDisc)
+      ? Math.min(100, Math.max(0, rawPubDisc))
+      : 40;
+
+    // Aggregate quantities per book_id while preserving order
+    const qtyByBook = new Map();
+    for (const raw of rawItems) {
+      const bookId = Number(raw.book_id);
+      const qty = Math.round(Number(raw.quantity ?? raw.copies));
+      if (!Number.isInteger(bookId) || bookId <= 0) {
+        return json({ error: 'Every order line must reference a valid book.' }, 400);
+      }
+      if (!Number.isFinite(qty) || qty < 1) {
+        return json({ error: 'Quantity must be at least 1 for every book.' }, 400);
+      }
+      qtyByBook.set(bookId, (qtyByBook.get(bookId) || 0) + qty);
+    }
+
+    const bookIds = Array.from(qtyByBook.keys());
+    const placeholders = bookIds.map(() => '?').join(', ');
+    const { results: bookRows } = await env.DB.prepare(
+      `SELECT id, title, publisher, retail_price, is_active
+       FROM books
+       WHERE id IN (${placeholders})`
+    )
+      .bind(...bookIds)
+      .all();
+
+    const bookMap = new Map((bookRows || []).map((b) => [Number(b.id), b]));
+    const computedItems = [];
+
+    for (const [bookId, quantity] of qtyByBook.entries()) {
+      const book = bookMap.get(bookId);
+      if (!book || book.is_active !== 1) {
+        return json({ error: `Book #${bookId} is not available in the active catalog.` }, 400);
+      }
+      if (String(book.publisher || '').trim().toLowerCase() !== ALLOWED_PUBLISHER) {
+        return json(
+          {
+            error: `"${book.title}" belongs to "${book.publisher || 'Unknown'}". Only Ibn al-Arabi Foundation books can be ordered.`,
+          },
+          400
+        );
+      }
+
+      const unitPrice = Math.max(0, Math.round(Number(book.retail_price) || 0));
+      const discountedPrice = Math.round(unitPrice * (1 - discountPercent / 100));
+      const lineTotal = discountedPrice * quantity;
+      computedItems.push({
+        book_id: bookId,
+        quantity,
+        unit_price: unitPrice,
+        discount_percent: discountPercent,
+        discounted_price: discountedPrice,
+        line_total: lineTotal,
+      });
+    }
+
+    const grandTotal = computedItems.reduce((sum, item) => sum + item.line_total, 0);
+
+    const insertOrder = await env.DB.prepare(
+      `INSERT INTO purchase_orders (invoice_no, seller_id, order_date, status, grand_total, notes)
+       VALUES (?, ?, ?, 'Pending', ?, ?)`
+    )
+      .bind(invoiceNo, sellerId, orderDate, grandTotal, notes)
+      .run();
+
+    const orderId = insertOrder.meta.last_row_id;
+
+    try {
+      const itemStmts = computedItems.map((item) =>
+        env.DB.prepare(
+          `INSERT INTO purchase_order_items
+           (order_id, book_id, quantity, unit_price, discount_percent, discounted_price, line_total)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`
+        ).bind(
+          orderId,
+          item.book_id,
+          item.quantity,
+          item.unit_price,
+          item.discount_percent,
+          item.discounted_price,
+          item.line_total
+        )
+      );
+      await env.DB.batch(itemStmts);
+    } catch (itemErr) {
+      await env.DB.prepare('DELETE FROM purchase_orders WHERE id = ?').bind(orderId).run();
+      throw itemErr;
+    }
+
+    const created = await fetchSingleOrder(env.DB, orderId);
+    return json({ ...created, created: true }, 201);
+  } catch (err) {
+    return json({ error: 'Failed to submit purchase order', details: err.message }, 500);
+  }
+}
+
+export async function onRequestPut({ request, env }) {
+  try {
+    const auth = await requireAuth(request, env);
+    if (auth.errorResponse) return auth.errorResponse;
+    await Promise.all([
+      ensureBookStockSchema(env.DB),
+      ensurePurchaseOrderSchema(env.DB),
+    ]);
+
+    const body = await request.json();
+    const id = Number(body.id);
+    const action = String(body.action || '').trim().toLowerCase();
+
+    if (!Number.isInteger(id) || id <= 0) {
+      return json({ error: 'Valid purchase order ID is required.' }, 400);
+    }
+    if (!['approve', 'cancel'].includes(action)) {
+      return json({ error: 'Action must be "approve" or "cancel".' }, 400);
+    }
+
+    const existing = await fetchSingleOrder(env.DB, id);
+    if (!existing) {
+      return json({ error: 'Purchase order not found.' }, 404);
+    }
+    const { order, items } = existing;
+
+    if (action === 'cancel') {
+      if (
+        auth.user.role === 'seller' &&
+        Number(order.seller_id) !== Number(auth.user.seller_id)
+      ) {
+        return json({ error: 'Access denied.' }, 403);
+      }
+      if (order.status !== 'Pending') {
+        return json({ error: `Cannot cancel an order that is already ${order.status}.` }, 400);
+      }
+
+      await env.DB.prepare(`UPDATE purchase_orders SET status = 'Cancelled' WHERE id = ?`)
+        .bind(id)
+        .run();
+
+      const updated = await fetchSingleOrder(env.DB, id);
+      return json({ ...updated, cancelled: true });
+    }
+
+    // Approve & post to Seller Khata (Admin only)
+    if (auth.user.role !== 'admin') {
+      return json({ error: 'Admin access required to approve purchase orders.' }, 403);
+    }
+    if (order.status !== 'Pending') {
+      return json({ error: `Cannot approve an order that is already ${order.status}.` }, 400);
+    }
+    if (!items.length) {
+      return json({ error: 'Purchase order has no items.' }, 400);
+    }
+
+    const monthLabel = formatMonthLabelFromDate(order.order_date);
+    const recordNotes = order.notes
+      ? `Purchase Order Invoice #${order.invoice_no} — ${order.notes}`
+      : `Purchase Order Invoice #${order.invoice_no}`;
+
+    const recInsert = await env.DB.prepare(
+      `INSERT INTO monthly_records (seller_id, month_label, record_date, record_type, grand_total, notes)
+       VALUES (?, ?, ?, 'Sale', ?, ?)`
+    )
+      .bind(order.seller_id, monthLabel, order.order_date, order.grand_total, recordNotes)
+      .run();
+
+    const recordId = recInsert.meta.last_row_id;
+
+    try {
+      const deductByBook = new Map();
+      for (const item of items) {
+        deductByBook.set(
+          item.book_id,
+          (deductByBook.get(item.book_id) || 0) - Number(item.quantity || 0)
+        );
+      }
+
+      const stmts = [
+        ...items.map((item) =>
+          env.DB.prepare(
+            `INSERT INTO record_items
+             (record_id, book_id, copies, item_date, unit_price, discount_percent, discounted_price, line_total)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+          ).bind(
+            recordId,
+            item.book_id,
+            item.quantity,
+            order.order_date,
+            item.unit_price,
+            item.discount_percent,
+            item.discounted_price,
+            item.line_total
+          )
+        ),
+        ...Array.from(deductByBook.entries()).map(([bookId, delta]) =>
+          env.DB.prepare('UPDATE books SET stock = stock + ? WHERE id = ?').bind(delta, bookId)
+        ),
+        env.DB.prepare(
+          `UPDATE purchase_orders SET status = 'Approved', linked_record_id = ? WHERE id = ?`
+        ).bind(recordId, id),
+      ];
+
+      await env.DB.batch(stmts);
+    } catch (postErr) {
+      await env.DB.prepare('DELETE FROM monthly_records WHERE id = ?').bind(recordId).run();
+      throw postErr;
+    }
+
+    const updated = await fetchSingleOrder(env.DB, id);
+    return json({ ...updated, approved: true });
+  } catch (err) {
+    return json({ error: 'Failed to update purchase order', details: err.message }, 500);
+  }
+}

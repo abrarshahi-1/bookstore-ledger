@@ -1250,6 +1250,43 @@ input[type='number'] {
   padding: 12px 14px;
 }
 
+.order-meta-grid {
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+}
+
+.draft-order-banner {
+  margin-top: 14px;
+  background: #fef9c3;
+  border: 1px solid #facc15;
+  color: var(--primary-ink);
+  border-radius: var(--radius-sm);
+  padding: 10px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13.5px;
+}
+
+.badge-status-pending {
+  background: #fef3c7;
+  border-color: #fcd34d;
+  color: #92400e;
+}
+
+.badge-status-approved {
+  background: var(--success-bg);
+  border-color: #bbf7d0;
+  color: var(--success);
+}
+
+.badge-status-cancelled {
+  background: var(--danger-bg);
+  border-color: #fecaca;
+  color: var(--danger);
+}
+
 @media (max-width: 640px) {
   .history-metrics {
     grid-template-columns: 1fr;
