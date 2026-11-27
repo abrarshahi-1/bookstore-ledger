@@ -22,6 +22,8 @@ const state = {
   },
   catalog: {
     editingBookId: null,
+    sortBy: '',
+    sortDir: 'asc',
   },
   ledgers: {
     records: [],
@@ -198,6 +200,10 @@ function resetClientDataState() {
   document.getElementById('catalog-search').value = '';
   document.getElementById('catalog-publisher-filter').value = '';
   document.getElementById('catalog-lang-filter').value = '';
+  const sortEl = document.getElementById('catalog-sort');
+  if (sortEl) sortEl.value = '';
+  state.catalog.sortBy = '';
+  state.catalog.sortDir = 'asc';
   document.getElementById('btn-print-catalog').classList.add('hidden');
   document.getElementById('catalog-order-banner').classList.add('hidden');
   document.getElementById('order-invoice-no').value = '';
@@ -338,6 +344,23 @@ async function handleLogout() {
 }
 
 // -------------------- Navigation --------------------
+function setMobileMenuOpen(isOpen) {
+  const controls = document.getElementById('topbar-controls');
+  const btn = document.getElementById('btn-mobile-menu');
+  if (!controls || !btn) return;
+  const open = Boolean(isOpen);
+  controls.classList.toggle('is-open', open);
+  btn.classList.toggle('is-open', open);
+  btn.setAttribute('aria-expanded', String(open));
+}
+
+function updateMobileActiveViewLabel() {
+  const labelEl = document.getElementById('mobile-active-view');
+  if (!labelEl) return;
+  const activeBtn = document.querySelector('.tab-btn.active');
+  labelEl.textContent = activeBtn ? activeBtn.textContent.trim() : '';
+}
+
 function switchView(viewName, updateHash = true) {
   const isSeller = state.user?.role === 'seller';
   const valid = isSeller
@@ -352,6 +375,8 @@ function switchView(viewName, updateHash = true) {
     btn.classList.toggle('active', isActive);
     btn.setAttribute('aria-selected', String(isActive));
   });
+  updateMobileActiveViewLabel();
+  setMobileMenuOpen(false);
 
   document.querySelectorAll('.view').forEach((sec) => {
     sec.classList.toggle('hidden', sec.id !== `view-${target}`);
@@ -1190,6 +1215,37 @@ function getFilteredCatalogBooks() {
     return true;
   });
 
+  const { sortBy, sortDir } = state.catalog;
+  if (sortBy) {
+    const mult = sortDir === 'desc' ? -1 : 1;
+    const cmpText = (a, b) =>
+      String(a || '').localeCompare(String(b || ''), undefined, {
+        sensitivity: 'base',
+        numeric: true,
+      });
+
+    filtered.sort((a, b) => {
+      let diff = 0;
+      if (sortBy === 'title') {
+        diff = cmpText(a.title, b.title);
+      } else if (sortBy === 'publisher') {
+        const pa = String(a.publisher || '').trim();
+        const pb = String(b.publisher || '').trim();
+        if (!pa && pb) return 1;
+        if (pa && !pb) return -1;
+        diff = cmpText(pa, pb) || cmpText(a.title, b.title);
+      } else if (sortBy === 'stock') {
+        diff = Number(a.stock || 0) - Number(b.stock || 0);
+      } else if (sortBy === 'khata_copies') {
+        diff = Number(a.khata_copies || 0) - Number(b.khata_copies || 0);
+      } else if (sortBy === 'retail_price') {
+        diff = Number(a.retail_price || 0) - Number(b.retail_price || 0);
+      }
+      if (diff !== 0) return diff * mult;
+      return cmpText(a.title, b.title);
+    });
+  }
+
   return { filtered, search, publisherFilter, langFilter, hasFilter };
 }
 
@@ -1276,7 +1332,29 @@ function printCatalog() {
   printWithDocumentTitle(fileLabel);
 }
 
+function updateCatalogSortUI() {
+  const { sortBy, sortDir } = state.catalog;
+  const sortSelect = document.getElementById('catalog-sort');
+  if (sortSelect) {
+    sortSelect.value = sortBy ? `${sortBy}:${sortDir}` : '';
+  }
+  document.querySelectorAll('#catalog-table .th-sort-btn[data-sort-key]').forEach((btn) => {
+    const key = btn.dataset.sortKey;
+    const isActive = key === sortBy;
+    btn.classList.toggle('is-active', isActive);
+    const ind = btn.querySelector('.sort-ind');
+    if (ind) {
+      ind.textContent = isActive ? (sortDir === 'desc' ? '▼' : '▲') : '⇅';
+    }
+    const th = btn.closest('th');
+    if (th) {
+      th.setAttribute('aria-sort', isActive ? (sortDir === 'desc' ? 'descending' : 'ascending') : 'none');
+    }
+  });
+}
+
 function renderCatalogTable() {
+  updateCatalogSortUI();
   const tbody = document.getElementById('catalog-tbody');
   const { filtered, hasFilter } = getFilteredCatalogBooks();
 
@@ -3210,6 +3288,30 @@ function bindEvents() {
   document.getElementById('catalog-search').addEventListener('input', renderCatalogTable);
   document.getElementById('catalog-publisher-filter').addEventListener('change', renderCatalogTable);
   document.getElementById('catalog-lang-filter').addEventListener('change', renderCatalogTable);
+  document.getElementById('catalog-sort').addEventListener('change', (e) => {
+    const val = String(e.target.value || '');
+    if (!val) {
+      state.catalog.sortBy = '';
+      state.catalog.sortDir = 'asc';
+    } else {
+      const [key, dir] = val.split(':');
+      state.catalog.sortBy = key;
+      state.catalog.sortDir = dir === 'desc' ? 'desc' : 'asc';
+    }
+    renderCatalogTable();
+  });
+  document.querySelector('#catalog-table thead')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('.th-sort-btn[data-sort-key]');
+    if (!btn) return;
+    const key = btn.dataset.sortKey;
+    if (state.catalog.sortBy === key) {
+      state.catalog.sortDir = state.catalog.sortDir === 'asc' ? 'desc' : 'asc';
+    } else {
+      state.catalog.sortBy = key;
+      state.catalog.sortDir = ['stock', 'khata_copies', 'retail_price'].includes(key) ? 'desc' : 'asc';
+    }
+    renderCatalogTable();
+  });
 
   // Catalog: inline Edit / Save / Cancel / Delete, Book Khata History & + Order
   document.getElementById('catalog-tbody').addEventListener('click', async (e) => {
@@ -3740,9 +3842,31 @@ function bindEvents() {
     }
   });
 
-  document.getElementById('btn-logout').addEventListener('click', handleLogout);
+  const mobileMenuBtn = document.getElementById('btn-mobile-menu');
+  if (mobileMenuBtn) {
+    mobileMenuBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const controls = document.getElementById('topbar-controls');
+      setMobileMenuOpen(!controls?.classList.contains('is-open'));
+    });
+  }
+  document.addEventListener('click', (e) => {
+    const controls = document.getElementById('topbar-controls');
+    if (controls?.classList.contains('is-open') && !e.target.closest('.topbar')) {
+      setMobileMenuOpen(false);
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') setMobileMenuOpen(false);
+  });
+
+  document.getElementById('btn-logout').addEventListener('click', () => {
+    setMobileMenuOpen(false);
+    handleLogout();
+  });
 
   document.getElementById('btn-change-password').addEventListener('click', () => {
+    setMobileMenuOpen(false);
     document.getElementById('change-password-form').reset();
     document.getElementById('change-password-modal').classList.remove('hidden');
     document.getElementById('cp-current').focus();

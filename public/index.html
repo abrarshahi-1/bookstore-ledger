@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@400;500;600;700&family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261127m" />
+  <link rel="stylesheet" href="/styles.css?v=20261127n" />
 </head>
 <body>
   <!-- ==================== AUTHENTICATION SCREEN ==================== -->
@@ -75,7 +75,28 @@
             <p class="brand-subtitle">Book Exchange &amp; Monthly Sales Ledgers</p>
           </div>
         </div>
-        <div class="topbar-controls">
+        <div class="mobile-header-actions">
+          <span id="mobile-active-view" class="mobile-active-view"></span>
+          <button
+            type="button"
+            id="btn-mobile-menu"
+            class="mobile-menu-btn"
+            aria-label="Toggle navigation menu"
+            aria-expanded="false"
+            aria-controls="topbar-controls"
+          >
+            <svg class="icon-menu" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="3" y1="6" x2="21" y2="6"></line>
+              <line x1="3" y1="12" x2="21" y2="12"></line>
+              <line x1="3" y1="18" x2="21" y2="18"></line>
+            </svg>
+            <svg class="icon-close" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+        <div id="topbar-controls" class="topbar-controls">
           <!-- Cluster 1: Core Workflow tabs -->
           <nav class="tabs tabs-core" role="tablist" aria-label="Core views">
             <button class="tab-btn active" data-view="builder" role="tab" aria-selected="true">Monthly Record Builder</button>
@@ -295,6 +316,19 @@
               <option value="ar">Arabic (ar)</option>
               <option value="en">English (en)</option>
             </select>
+            <select id="catalog-sort" class="control control-narrow" aria-label="Sort catalog">
+              <option value="">Sort: Default</option>
+              <option value="title:asc">Title (A → Z)</option>
+              <option value="title:desc">Title (Z → A)</option>
+              <option value="publisher:asc">Publisher (A → Z)</option>
+              <option value="publisher:desc">Publisher (Z → A)</option>
+              <option value="stock:desc">Stock (High → Low)</option>
+              <option value="stock:asc">Stock (Low → High)</option>
+              <option value="khata_copies:desc">In Khata (High → Low)</option>
+              <option value="khata_copies:asc">In Khata (Low → High)</option>
+              <option value="retail_price:desc">Retail Price (High → Low)</option>
+              <option value="retail_price:asc">Retail Price (Low → High)</option>
+            </select>
           </div>
           <div id="catalog-order-banner" class="draft-order-banner hidden">
             <span><strong>Purchase Order Draft:</strong> <span id="catalog-order-summary">0 books</span> selected from Ibn al-Arabi Foundation.</span>
@@ -308,13 +342,13 @@
               <thead>
                 <tr>
                   <th class="col-num">#</th>
-                  <th>Title</th>
-                  <th>Publisher</th>
+                  <th><button type="button" class="th-sort-btn" data-sort-key="title">Title <span class="sort-ind" aria-hidden="true">⇅</span></button></th>
+                  <th><button type="button" class="th-sort-btn" data-sort-key="publisher">Publisher <span class="sort-ind" aria-hidden="true">⇅</span></button></th>
                   <th style="width: 115px;" class="text-right">Discount %</th>
                   <th style="width: 100px;">Language</th>
-                  <th style="width: 90px;" class="text-right">Stock</th>
-                  <th style="width: 110px;" class="text-right">In Khata</th>
-                  <th style="width: 140px;" class="text-right">Retail Price (Rs)</th>
+                  <th style="width: 90px;" class="text-right"><button type="button" class="th-sort-btn th-sort-right" data-sort-key="stock">Stock <span class="sort-ind" aria-hidden="true">⇅</span></button></th>
+                  <th style="width: 110px;" class="text-right"><button type="button" class="th-sort-btn th-sort-right" data-sort-key="khata_copies">In Khata <span class="sort-ind" aria-hidden="true">⇅</span></button></th>
+                  <th style="width: 140px;" class="text-right"><button type="button" class="th-sort-btn th-sort-right" data-sort-key="retail_price">Retail Price (Rs) <span class="sort-ind" aria-hidden="true">⇅</span></button></th>
                   <th id="catalog-actions-col" style="width: 160px;" class="text-right">Actions</th>
                 </tr>
               </thead>
@@ -1009,6 +1043,6 @@
   <!-- Toast Container -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="/app.js?v=20261127m"></script>
+  <script src="/app.js?v=20261127n"></script>
 </body>
 </html>
