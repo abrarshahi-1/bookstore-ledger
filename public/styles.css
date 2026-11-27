@@ -1659,6 +1659,15 @@ body {
 }
 
 /* ==================== SELLER USER MANUAL ==================== */
+.manual-section-heading {
+  margin: 0 0 12px 0;
+  font-size: 14px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
 .manual-callout {
   background: #fffbeb;
   border: 1px solid #fcd34d;
