@@ -201,7 +201,7 @@ function applyRoleUI() {
   const ledgersTab = document.querySelector('.tab-btn[data-view="ledgers"]');
   builderTab.classList.toggle('hidden', !isAdmin);
   catalogTab.classList.remove('hidden');
-  ledgersTab.textContent = isAdmin ? 'Seller Ledgers & History' : 'My Ledgers';
+  ledgersTab.textContent = isAdmin ? 'Seller Khata' : 'My Ledgers';
 
   // Catalog view controls (read-only for sellers)
   document.getElementById('catalog-admin-actions').classList.toggle('hidden', !isAdmin);
@@ -215,7 +215,7 @@ function applyRoleUI() {
   document.getElementById('btn-manage-sellers').classList.toggle('hidden', !isAdmin);
   document.getElementById('ledger-seller-filter').classList.toggle('hidden', !isAdmin);
   document.getElementById('ledgers-heading').textContent = isAdmin
-    ? 'Seller Ledgers & History'
+    ? 'Seller Khata'
     : 'My Consignment Ledgers';
   document.getElementById('ledgers-subtitle').textContent = isAdmin
     ? 'Filter consignment batches by seller, period, or transaction type.'
