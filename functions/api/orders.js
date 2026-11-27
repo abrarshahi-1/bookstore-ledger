@@ -296,20 +296,18 @@ export async function onRequestPost({ request, env }) {
         );
       }
 
-      if (auth.user.role === 'seller') {
-        const stock = Math.max(0, Number(book.stock || 0));
-        const maxAllowed = Math.floor(stock * 0.5);
-        if (quantity > maxAllowed) {
-          return json(
-            {
-              error:
-                maxAllowed < 1
-                  ? `"${book.title}" has stock of ${stock}, so it cannot be ordered (sellers may order at most 50% of available stock).`
-                  : `"${book.title}" has stock of ${stock}. Sellers can order at most ${maxAllowed} copies (50% of stock) per purchase order.`,
-            },
-            400
-          );
-        }
+      const stock = Math.max(0, Number(book.stock || 0));
+      const maxAllowed = Math.floor(stock * 0.5);
+      if (quantity > maxAllowed) {
+        return json(
+          {
+            error:
+              maxAllowed < 1
+                ? `"${book.title}" has stock of ${stock}, so it cannot be ordered (max 50% of available stock per purchase order).`
+                : `"${book.title}" has stock of ${stock}. Maximum ${maxAllowed} copies (50% of stock) can be ordered per purchase order.`,
+          },
+          400
+        );
       }
 
       const unitPrice = Math.max(0, Math.round(Number(book.retail_price) || 0));
