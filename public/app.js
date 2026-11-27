@@ -2501,10 +2501,26 @@ function renderAccountOverview(data) {
       cls: '',
     });
   });
+  const formatShortMonthLabel = (monthLabel, fallbackDate) => {
+    const raw = String(monthLabel || '').trim();
+    const m = /^([A-Za-z]+)\s+(\d{4})$/.exec(raw);
+    if (m) {
+      return `${m[1].slice(0, 3)} ${m[2]}`;
+    }
+    if (raw) return raw;
+    const d = /^(\d{4})-(\d{2})-\d{2}$/.exec(String(fallbackDate || '').trim());
+    if (d) {
+      const dt = new Date(Number(d[1]), Number(d[2]) - 1, 1);
+      return dt.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+    }
+    return '';
+  };
+
   khata_records.forEach((k) => {
+    const shortMonth = formatShortMonthLabel(k.month_label, k.record_date);
     events.push({
       date: k.record_date || '',
-      title: `Khata ${k.record_type} #${k.id}`,
+      title: shortMonth ? `Khata - ${shortMonth} #${k.id}` : `Khata #${k.id}`,
       sub: `${k.month_label || ''} • ${k.total_copies || 0} copies`,
       amount: formatRs(k.grand_total),
       cls: '',
