@@ -111,6 +111,7 @@
             <button class="tab-btn" data-view="ledgers" role="tab" aria-selected="false">Seller Khata</button>
             <button class="tab-btn" data-view="orders" role="tab" aria-selected="false">Purchase Orders</button>
             <button class="tab-btn" data-view="account" role="tab" aria-selected="false">Accounts &amp; Statements</button>
+            <button class="tab-btn" data-view="manual" role="tab" aria-selected="false">User Manual</button>
           </nav>
 
           <!-- User chip: far right -->
@@ -740,6 +741,96 @@
             </div>
 
             <div id="statement-paper" class="card statement-paper"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 6: SELLER USER MANUAL ==================== -->
+      <section id="view-manual" class="view hidden" aria-labelledby="manual-heading">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 id="manual-heading" class="section-title">Seller User Manual</h2>
+              <p class="muted">Step-by-step guide to browsing Ibn al-Arabi Foundation books, creating purchase orders, and tracking your account.</p>
+            </div>
+            <div class="header-actions">
+              <button type="button" class="btn btn-secondary btn-sm" data-manual-goto="catalog">Browse Catalog</button>
+              <button type="button" class="btn btn-primary btn-sm" data-manual-goto="orders">Create Purchase Order</button>
+            </div>
+          </div>
+
+          <div class="manual-callout">
+            <strong>Quick Overview:</strong> As a Seller, you can browse <strong>Ibn al-Arabi Foundation</strong> books in <strong>Master Book Catalog</strong>, add books to a draft, and submit a <strong>Purchase Order</strong>. Both you and the Admin automatically receive an email confirmation when an order is submitted, approved, or cancelled.
+          </div>
+
+          <div class="manual-grid">
+            <article class="manual-step-card">
+              <div class="manual-step-head">
+                <span class="manual-step-badge">Step 1</span>
+                <h3>Browse &amp; Add Books to Your Order</h3>
+              </div>
+              <p class="muted">You can add Ibn al-Arabi Foundation books in either of two ways:</p>
+              <ol class="manual-list">
+                <li>Open <strong>Master Book Catalog</strong> from the main menu.</li>
+                <li>Use the search box, language filter (Urdu / Arabic / English), or column sorting (Title, Stock, Retail Price) to find a book.</li>
+                <li>Click <strong>+ Order</strong> on any book row to add it to your Purchase Order draft. A yellow banner at the top shows how many books are in your draft — click <strong>Review &amp; Submit Order</strong> when ready.</li>
+                <li><strong>Shortcut:</strong> You can also go directly to <strong>Purchase Orders</strong> and type a book title in the <em>Search Ibn al-Arabi Foundation Books</em> box, then press <strong>Enter</strong> or click a result to add it.</li>
+              </ol>
+              <div class="manual-card-actions">
+                <button type="button" class="btn btn-secondary btn-sm" data-manual-goto="catalog">Open Master Book Catalog</button>
+              </div>
+            </article>
+
+            <article class="manual-step-card">
+              <div class="manual-step-head">
+                <span class="manual-step-badge">Step 2</span>
+                <h3>Review Quantities &amp; Submit Purchase Order</h3>
+              </div>
+              <p class="muted">Once your books are added in the <strong>Purchase Orders</strong> tab:</p>
+              <ol class="manual-list">
+                <li>Check the auto-generated <strong>Invoice No</strong> (or enter your own reference number), <strong>Order Date</strong>, and <strong>Due Date</strong> (default is 90 days).</li>
+                <li>Adjust the <strong>Qty</strong> column for each book. The publisher discount and net <strong>Line Total</strong> update automatically.</li>
+                <li>To remove a book from the draft, click <strong>Remove</strong> on that row (or <strong>Clear Draft</strong> to start over).</li>
+                <li>Optionally add delivery or courier remarks in <strong>Notes</strong>, then click <strong>Submit Purchase Order</strong>.</li>
+              </ol>
+              <div class="manual-card-actions">
+                <button type="button" class="btn btn-primary btn-sm" data-manual-goto="orders">Go to Purchase Orders</button>
+              </div>
+            </article>
+
+            <article class="manual-step-card">
+              <div class="manual-step-head">
+                <span class="manual-step-badge">Step 3</span>
+                <h3>Approval, Email Alerts &amp; Printing Invoices</h3>
+              </div>
+              <p class="muted">What happens after you submit your order:</p>
+              <ul class="manual-list">
+                <li><strong>Pending:</strong> Your order appears in the <em>Purchase Orders</em> list with status <strong>Pending</strong>, and an email is sent to both you and the Admin. You can still cancel a Pending order if needed.</li>
+                <li><strong>Approved:</strong> When the Admin approves your order, stock is reserved, the invoice is posted to your ledger, and both you and the Admin receive an approval email.</li>
+                <li><strong>View &amp; Print PDF:</strong> Click any order row (or <strong>View</strong>) to open the full invoice modal, where you can print or save a PDF copy.</li>
+              </ul>
+            </article>
+
+            <article class="manual-step-card">
+              <div class="manual-step-head">
+                <span class="manual-step-badge">Step 4</span>
+                <h3>Track Ledgers, Payments &amp; Statements</h3>
+              </div>
+              <p class="muted">Monitor your balance and monthly activity anytime:</p>
+              <ul class="manual-list">
+                <li><strong>My Ledgers:</strong> View your monthly consignment &amp; sales batches. Click any row to inspect the itemized books and print an invoice.</li>
+                <li><strong>Account &amp; Statement:</strong> See your Opening Balance, Invoiced Amount, Payments &amp; Credits, and current <strong>Balance Due</strong>.</li>
+                <li><strong>Recent Activity Timeline:</strong> Click any Khata record or Invoice in the timeline to open its full details immediately.</li>
+                <li><strong>Statement Tab:</strong> Filter by date range and click <strong>Print Statement</strong> for a clean PDF statement.</li>
+              </ul>
+              <div class="manual-card-actions">
+                <button type="button" class="btn btn-secondary btn-sm" data-manual-goto="account">Open Account &amp; Statement</button>
+              </div>
+            </article>
+          </div>
+
+          <div class="manual-footer-note">
+            <strong>Account Tips:</strong> Use the <strong>Password</strong> button in the top menu to update your login password anytime. If your account has a credit limit enabled and your balance exceeds the limit, clear pending dues with the Admin before submitting a new purchase order.
           </div>
         </div>
       </section>

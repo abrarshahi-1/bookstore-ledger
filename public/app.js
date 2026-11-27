@@ -364,8 +364,8 @@ function updateMobileActiveViewLabel() {
 function switchView(viewName, updateHash = true) {
   const isSeller = state.user?.role === 'seller';
   const valid = isSeller
-    ? ['account', 'catalog', 'ledgers', 'orders']
-    : ['builder', 'catalog', 'ledgers', 'orders', 'account'];
+    ? ['account', 'catalog', 'ledgers', 'orders', 'manual']
+    : ['builder', 'catalog', 'ledgers', 'orders', 'account', 'manual'];
   const fallback = isSeller ? 'account' : 'builder';
   const target = valid.includes(viewName) ? viewName : fallback;
   state.activeView = target;
@@ -409,6 +409,7 @@ function resolveInitialView() {
   if (hash === 'ledgers' || path === 'ledgers') return 'ledgers';
   if (hash === 'orders' || path === 'orders') return 'orders';
   if (hash === 'account' || path === 'account') return 'account';
+  if (hash === 'manual' || path === 'manual') return 'manual';
   return 'builder';
 }
 
@@ -3858,6 +3859,11 @@ function bindEvents() {
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') setMobileMenuOpen(false);
+  });
+
+  document.getElementById('view-manual')?.addEventListener('click', (e) => {
+    const gotoBtn = e.target.closest('[data-manual-goto]');
+    if (gotoBtn) switchView(gotoBtn.dataset.manualGoto);
   });
 
   document.getElementById('btn-logout').addEventListener('click', () => {
