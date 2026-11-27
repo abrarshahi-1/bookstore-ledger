@@ -18,7 +18,16 @@ CREATE TABLE IF NOT EXISTS books (
   publisher TEXT NOT NULL DEFAULT '',
   language TEXT NOT NULL DEFAULT 'ur' CHECK (language IN ('ur', 'ar', 'en')),
   retail_price INTEGER NOT NULL DEFAULT 0,
-  is_active INTEGER NOT NULL DEFAULT 1
+  is_active INTEGER NOT NULL DEFAULT 1,
+  custom_discount REAL DEFAULT NULL
+);
+
+-- 2b. Publishers & Default Discounts
+CREATE TABLE IF NOT EXISTS publishers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  default_discount REAL DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 -- 3. Monthly Consignment / Exchange / Sales Records
