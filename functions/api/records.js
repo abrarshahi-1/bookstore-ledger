@@ -162,9 +162,32 @@ export async function onRequestGet({ request, env }) {
       env.DB.prepare(summarySql).bind(...params).all(),
     ]);
 
+    const records = recordsRes.results || [];
+    const periodsBySeller = new Map();
+    for (const rec of records) {
+      if (!rec.month_label) continue;
+      let list = periodsBySeller.get(rec.seller_id);
+      if (!list) {
+        list = [];
+        periodsBySeller.set(rec.seller_id, list);
+      }
+      if (!list.includes(rec.month_label)) {
+        list.push(rec.month_label);
+      }
+    }
+
+    const sellerSummaries = (summaryRes.results || []).map((s) => {
+      const periods = periodsBySeller.get(s.seller_id) || [];
+      return {
+        ...s,
+        periods,
+        period_label: periods[0] || '',
+      };
+    });
+
     return json({
-      records: recordsRes.results || [],
-      seller_summaries: summaryRes.results || [],
+      records,
+      seller_summaries: sellerSummaries,
     });
   } catch (err) {
     return json({ error: 'Failed to load records', details: err.message }, 500);

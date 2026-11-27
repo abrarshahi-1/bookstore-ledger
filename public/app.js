@@ -1258,6 +1258,44 @@ function downloadSampleCsv() {
 }
 
 // -------------------- View 3: Seller Ledgers & History --------------------
+const SHORT_MONTHS = {
+  january: 'Jan',
+  february: 'Feb',
+  march: 'Mar',
+  april: 'Apr',
+  may: 'May',
+  june: 'Jun',
+  july: 'Jul',
+  august: 'Aug',
+  september: 'Sep',
+  october: 'Oct',
+  november: 'Nov',
+  december: 'Dec',
+};
+
+function formatShortPeriod(label) {
+  const str = String(label || '').trim();
+  if (!str) return '';
+  return str.replace(
+    /^(january|february|march|april|may|june|july|august|september|october|november|december)\b/i,
+    (m) => SHORT_MONTHS[m.toLowerCase()] || m
+  );
+}
+
+function formatSummaryPeriods(summary) {
+  const raw = Array.isArray(summary.periods) && summary.periods.length
+    ? summary.periods
+    : summary.period_label
+    ? [summary.period_label]
+    : [];
+  if (!raw.length) return { text: '', title: '' };
+  const formatted = raw.map(formatShortPeriod);
+  const title = raw.join(', ');
+  if (formatted.length === 1) return { text: formatted[0], title };
+  if (formatted.length === 2) return { text: `${formatted[0]}, ${formatted[1]}`, title };
+  return { text: `${formatted[0]} (+${formatted.length - 1})`, title };
+}
+
 function renderSellerSummaries() {
   const grid = document.getElementById('seller-summary-grid');
   const activeSeller = document.getElementById('ledger-seller-filter').value;
@@ -1271,6 +1309,7 @@ function renderSellerSummaries() {
     .map((s) => {
       const urFmt = getTextFormatting(s.seller_urdu_name, 'ur');
       const isSelected = String(activeSeller) === String(s.seller_id);
+      const period = formatSummaryPeriods(s);
       return `
         <div class="summary-card ${isSelected ? 'selected' : ''}" data-summary-seller="${s.seller_id}">
           <div class="summary-card-head">
@@ -1278,7 +1317,10 @@ function renderSellerSummaries() {
               <div class="summary-seller-en">${escapeHtml(s.seller_name)}</div>
               ${s.seller_urdu_name ? `<div class="summary-seller-ur ${urFmt.cls}" dir="${urFmt.dir}">${escapeHtml(s.seller_urdu_name)}</div>` : ''}
             </div>
-            ${s.seller_city ? `<span class="badge">${escapeHtml(s.seller_city)}</span>` : ''}
+            <div class="summary-card-badges">
+              ${period.text ? `<span class="badge badge-period" title="${escapeHtml(period.title)}">${escapeHtml(period.text)}</span>` : ''}
+              ${s.seller_city ? `<span class="badge">${escapeHtml(s.seller_city)}</span>` : ''}
+            </div>
           </div>
           <div class="summary-metrics">
             <div>

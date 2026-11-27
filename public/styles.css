@@ -723,6 +723,20 @@ input[type='number'] {
   margin-bottom: 12px;
 }
 
+.summary-card-badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.badge-period {
+  background: #fef3c7;
+  border-color: #fcd34d;
+  color: var(--primary-ink);
+}
+
 .summary-seller-en {
   font-weight: 700;
   font-size: 14.5px;
