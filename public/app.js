@@ -1064,6 +1064,17 @@ function getFilteredCatalogBooks() {
   return { filtered, search, publisherFilter, langFilter, hasFilter };
 }
 
+function printWithDocumentTitle(tempTitle) {
+  const prevTitle = document.title;
+  const restore = () => {
+    document.title = prevTitle;
+  };
+  document.title = tempTitle;
+  window.addEventListener('afterprint', restore, { once: true });
+  window.print();
+  setTimeout(restore, 1000);
+}
+
 function printCatalog() {
   const { filtered, search, publisherFilter, langFilter } = getFilteredCatalogBooks();
   if (!filtered.length) {
@@ -1071,9 +1082,16 @@ function printCatalog() {
     return;
   }
 
+  const rawSearch = document.getElementById('catalog-search').value.trim();
+  const uniquePublishers = Array.from(
+    new Set(filtered.map((b) => String(b.publisher || '').trim()).filter(Boolean))
+  );
+  const resolvedPublisher =
+    publisherFilter || (uniquePublishers.length === 1 ? uniquePublishers[0] : '');
+
   const filterParts = [];
   if (publisherFilter) filterParts.push(`Publisher: ${publisherFilter}`);
-  if (search) filterParts.push(`Search: "${document.getElementById('catalog-search').value.trim()}"`);
+  if (search) filterParts.push(`Search: "${rawSearch}"`);
   if (langFilter) filterParts.push(`Language: ${langFilter.toUpperCase()}`);
 
   const rowsHtml = filtered
@@ -1097,7 +1115,7 @@ function printCatalog() {
     <div class="inv-header">
       <div>
         <div class="inv-seller-en">Kitab Khata <span class="font-urdu" dir="rtl">کتاب کھاتہ</span></div>
-        <div style="font-size: 11pt; font-weight: 600; margin-top: 2px;">${escapeHtml(publisherFilter ? `${publisherFilter} — Book Price List` : 'Book Catalog Price List')}</div>
+        <div style="font-size: 11pt; font-weight: 600; margin-top: 2px;">${escapeHtml(resolvedPublisher ? `${resolvedPublisher} — Book Price List` : 'Book Catalog Price List')}</div>
         ${filterParts.length ? `<div style="font-size: 9.5pt; color: #333; margin-top: 3px;">${filterParts.map(escapeHtml).join(' | ')}</div>` : ''}
       </div>
       <div class="inv-meta">
@@ -1121,7 +1139,12 @@ function printCatalog() {
     </table>
   `;
 
-  window.print();
+  const fileLabel = resolvedPublisher
+    ? `Kitab Khata - ${resolvedPublisher}`
+    : rawSearch
+    ? `Kitab Khata - ${rawSearch}`
+    : 'Kitab Khata - Book Catalog';
+  printWithDocumentTitle(fileLabel);
 }
 
 function renderCatalogTable() {
