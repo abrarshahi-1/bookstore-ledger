@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KitabLedger — Bookstore Consignment & Exchange Ledger</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@400;500;600;700&family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Application Shell (hidden in @media print) -->
+  <div id="app-shell" class="app-shell">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <div class="brand-mark">K</div>
+          <div>
+            <h1 class="brand-title">KitabLedger <span class="brand-urdu font-urdu" dir="rtl">کتاب کھاتہ</span></h1>
+            <p class="brand-subtitle">Consignment, Book Exchange (تبادلہ) &amp; Monthly Sales Ledgers</p>
+          </div>
+        </div>
+        <nav class="tabs" role="tablist" aria-label="Primary views">
+          <button class="tab-btn active" data-view="builder" role="tab" aria-selected="true">
+            Monthly Record Builder
+          </button>
+          <button class="tab-btn" data-view="catalog" role="tab" aria-selected="false">
+            Master Book Catalog
+          </button>
+          <button class="tab-btn" data-view="ledgers" role="tab" aria-selected="false">
+            Seller Ledgers &amp; History
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- ==================== VIEW 1: MONTHLY RECORD BUILDER ==================== -->
+      <section id="view-builder" class="view active" aria-labelledby="builder-heading">
+        <div id="editing-banner" class="editing-banner hidden">
+          <div>
+            <strong>Editing Saved Record #<span id="editing-record-id"></span></strong>
+            <span id="editing-record-meta" class="muted"></span>
+          </div>
+          <button type="button" id="btn-new-record" class="btn btn-secondary btn-sm">
+            + Start New Record
+          </button>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 id="builder-heading" class="section-title">Record Details</h2>
+            <div class="header-actions">
+              <button type="button" id="btn-apply-seller-discount" class="btn btn-ghost btn-sm" title="Apply selected seller's default discount to all rows">
+                Apply Default Discount to All Rows
+              </button>
+            </div>
+          </div>
+
+          <div class="form-grid builder-meta-grid">
+            <div class="field field-seller">
+              <label for="builder-seller">Seller / Party</label>
+              <div class="input-group">
+                <select id="builder-seller" class="control"></select>
+                <button type="button" id="btn-open-seller-modal" class="btn btn-secondary">
+                  + Add New Seller
+                </button>
+              </div>
+              <small id="seller-meta-hint" class="field-hint"></small>
+            </div>
+
+            <div class="field">
+              <label for="builder-month">Month / Period</label>
+              <input
+                type="text"
+                id="builder-month"
+                class="control"
+                placeholder="e.g. November 2026"
+              />
+            </div>
+
+            <div class="field">
+              <label for="builder-date">Date</label>
+              <input type="date" id="builder-date" class="control" />
+            </div>
+
+            <div class="field">
+              <label for="builder-type">Record Type</label>
+              <select id="builder-type" class="control">
+                <option value="Exchange / تبادلہ">Exchange / تبادلہ</option>
+                <option value="Sale">Sale</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-grid notes-grid">
+            <div class="field">
+              <label for="builder-notes">Notes / Dispatch Reference (Optional)</label>
+              <input
+                type="text"
+                id="builder-notes"
+                class="control"
+                placeholder="Bilty #, courier details, or settlement remarks..."
+              />
+            </div>
+          </div>
+        </div>
+
+        <!-- Fast Bilingual Book Selector -->
+        <div class="card selector-card">
+          <div class="field">
+            <label for="book-search-input">Add Book to Record (Search by English, Urdu, Arabic Title or Publisher)</label>
+            <div class="autocomplete-wrap">
+              <input
+                type="text"
+                id="book-search-input"
+                class="control control-lg"
+                placeholder="Type book title or publisher (e.g., آبِ گم, الرحیق, Sang-e-Meel, Oxford)..."
+                autocomplete="off"
+              />
+              <div id="book-autocomplete-list" class="autocomplete-dropdown hidden" role="listbox"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Dynamic Line-Item Table -->
+        <div class="card table-card">
+          <div class="table-responsive">
+            <table class="ledger-table" id="builder-table">
+              <thead>
+                <tr>
+                  <th class="col-num">#</th>
+                  <th class="col-publisher">Publisher</th>
+                  <th class="col-title">Title</th>
+                  <th class="col-copies">Copies</th>
+                  <th class="col-date">Date</th>
+                  <th class="col-price">Price</th>
+                  <th class="col-disc">Discount %</th>
+                  <th class="col-disc-price">Discount Price</th>
+                  <th class="col-total">Total Price</th>
+                  <th class="col-remove">Remove</th>
+                </tr>
+              </thead>
+              <tbody id="builder-tbody">
+                <tr class="empty-row">
+                  <td colspan="10">No books added yet. Search above to insert your first line item.</td>
+                </tr>
+              </tbody>
+              <tfoot>
+                <tr class="total-row">
+                  <td colspan="3" class="text-right"><strong>Total</strong></td>
+                  <td class="num-cell"><strong id="builder-total-copies">0</strong></td>
+                  <td colspan="4"></td>
+                  <td class="num-cell grand-total-cell"><strong id="builder-grand-total">Rs 0</strong></td>
+                  <td></td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
+          <div class="builder-actions">
+            <div class="builder-actions-left">
+              <button type="button" id="btn-clear-rows" class="btn btn-ghost">Clear Table</button>
+            </div>
+            <div class="builder-actions-right">
+              <button type="button" id="btn-export-csv" class="btn btn-secondary">Export CSV</button>
+              <button type="button" id="btn-print-invoice" class="btn btn-secondary">Print A4 Invoice</button>
+              <button type="button" id="btn-save-record" class="btn btn-primary">Save Monthly Record</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 2: MASTER BOOK CATALOG ==================== -->
+      <section id="view-catalog" class="view hidden" aria-labelledby="catalog-heading">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 id="catalog-heading" class="section-title">Master Book Catalog</h2>
+              <p class="muted" id="catalog-count-label">Loading books...</p>
+            </div>
+            <div class="header-actions">
+              <button type="button" id="btn-download-sample-csv" class="btn btn-ghost btn-sm">
+                Sample CSV
+              </button>
+              <label class="btn btn-secondary btn-sm file-btn">
+                Bulk CSV Import
+                <input type="file" id="csv-file-input" accept=".csv,text/csv" hidden />
+              </label>
+              <button type="button" id="btn-toggle-add-book" class="btn btn-primary btn-sm">
+                + Add Book
+              </button>
+            </div>
+          </div>
+
+          <!-- Quick Add Book Form -->
+          <form id="add-book-form" class="add-book-panel hidden">
+            <div class="form-grid catalog-add-grid">
+              <div class="field">
+                <label for="new-book-title">Book Title (EN / UR / AR)</label>
+                <input type="text" id="new-book-title" class="control" required placeholder="e.g. آبِ گم or Jinnah of Pakistan" />
+              </div>
+              <div class="field">
+                <label for="new-book-publisher">Publisher</label>
+                <input type="text" id="new-book-publisher" class="control" placeholder="e.g. سنگِ میل پبلیکیشنز" />
+              </div>
+              <div class="field">
+                <label for="new-book-language">Language</label>
+                <select id="new-book-language" class="control">
+                  <option value="ur">Urdu (اردو)</option>
+                  <option value="ar">Arabic (العربية)</option>
+                  <option value="en">English</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="new-book-price">Retail Price (Rs)</label>
+                <input type="number" id="new-book-price" class="control" min="0" step="1" required placeholder="1500" />
+              </div>
+            </div>
+            <div class="inline-form-actions">
+              <button type="button" id="btn-cancel-add-book" class="btn btn-ghost btn-sm">Cancel</button>
+              <button type="submit" class="btn btn-primary btn-sm">Save Book</button>
+            </div>
+          </form>
+
+          <!-- Bulk Import Feedback Banner -->
+          <div id="bulk-import-status" class="status-banner hidden"></div>
+
+          <!-- Search & Language Filter -->
+          <div class="filter-bar">
+            <input
+              type="text"
+              id="catalog-search"
+              class="control"
+              placeholder="Filter catalog by title or publisher..."
+            />
+            <select id="catalog-lang-filter" class="control control-narrow">
+              <option value="">All Languages</option>
+              <option value="ur">Urdu (ur)</option>
+              <option value="ar">Arabic (ar)</option>
+              <option value="en">English (en)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="card table-card">
+          <div class="table-responsive">
+            <table class="ledger-table" id="catalog-table">
+              <thead>
+                <tr>
+                  <th class="col-num">#</th>
+                  <th>Title</th>
+                  <th>Publisher</th>
+                  <th style="width: 110px;">Language</th>
+                  <th style="width: 140px;" class="text-right">Retail Price (Rs)</th>
+                  <th style="width: 165px;" class="text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="catalog-tbody">
+                <tr class="empty-row">
+                  <td colspan="6">Loading master catalog...</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 3: SELLER LEDGERS & HISTORY ==================== -->
+      <section id="view-ledgers" class="view hidden" aria-labelledby="ledgers-heading">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 id="ledgers-heading" class="section-title">Seller Ledgers &amp; History</h2>
+              <p class="muted">Filter consignment batches by seller, period, or transaction type.</p>
+            </div>
+            <div class="header-actions">
+              <button type="button" id="btn-manage-sellers" class="btn btn-secondary btn-sm">
+                Manage Sellers
+              </button>
+            </div>
+          </div>
+
+          <div class="filter-bar">
+            <select id="ledger-seller-filter" class="control">
+              <option value="">All Sellers</option>
+            </select>
+            <input
+              type="text"
+              id="ledger-month-filter"
+              class="control"
+              placeholder="Filter by Month or Year (e.g. October 2026 or 2026-10)..."
+            />
+            <select id="ledger-type-filter" class="control control-narrow">
+              <option value="">All Types</option>
+              <option value="Exchange / تبادلہ">Exchange / تبادلہ</option>
+              <option value="Sale">Sale</option>
+            </select>
+            <button type="button" id="btn-reset-ledger-filters" class="btn btn-ghost">Reset</button>
+          </div>
+        </div>
+
+        <!-- Summary Cards per Seller -->
+        <div id="seller-summary-grid" class="summary-grid"></div>
+
+        <!-- Saved Monthly Records List -->
+        <div class="card table-card">
+          <div class="table-responsive">
+            <table class="ledger-table" id="ledgers-table">
+              <thead>
+                <tr>
+                  <th style="width: 72px;">Ref #</th>
+                  <th style="width: 120px;">Date</th>
+                  <th>Seller</th>
+                  <th>Month / Period</th>
+                  <th style="width: 150px;">Type</th>
+                  <th style="width: 95px;" class="text-right">Copies</th>
+                  <th style="width: 145px;" class="text-right">Grand Total</th>
+                  <th style="width: 190px;" class="text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="ledgers-tbody">
+                <tr class="empty-row">
+                  <td colspan="8">Loading saved monthly records...</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ==================== MODAL: ADD / EDIT SELLER ==================== -->
+  <div id="seller-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="seller-modal-title">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="seller-modal-title">Add New Seller</h3>
+        <button type="button" class="icon-btn" data-close-modal="seller-modal" aria-label="Close">&times;</button>
+      </div>
+      <form id="seller-form" class="modal-body">
+        <input type="hidden" id="seller-form-id" />
+        <div class="field">
+          <label for="seller-name">English Name *</label>
+          <input type="text" id="seller-name" class="control" required placeholder="e.g. Ahmed Book Corporation" />
+        </div>
+        <div class="field">
+          <label for="seller-urdu-name">Urdu Name (اردو نام)</label>
+          <input type="text" id="seller-urdu-name" class="control font-urdu" dir="rtl" placeholder="مثلاً احمد بک کارپوریشن" />
+        </div>
+        <div class="form-grid two-col">
+          <div class="field">
+            <label for="seller-city">City</label>
+            <input type="text" id="seller-city" class="control" placeholder="e.g. Lahore" />
+          </div>
+          <div class="field">
+            <label for="seller-discount">Default Discount (%)</label>
+            <input type="number" id="seller-discount" class="control" min="0" max="100" step="0.5" value="25" required />
+          </div>
+        </div>
+        <div class="field">
+          <label for="seller-phone">Phone</label>
+          <input type="text" id="seller-phone" class="control" placeholder="e.g. 042-37224510" />
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="seller-modal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Seller</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: MANAGE SELLERS LIST ==================== -->
+  <div id="manage-sellers-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="manage-sellers-title">
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <h3 id="manage-sellers-title">Manage Sellers</h3>
+        <button type="button" class="icon-btn" data-close-modal="manage-sellers-modal" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-toolbar">
+          <p class="muted">Edit default discounts, Urdu names, or contact details.</p>
+          <button type="button" id="btn-add-seller-from-manager" class="btn btn-primary btn-sm">+ Add Seller</button>
+        </div>
+        <div class="table-responsive">
+          <table class="ledger-table">
+            <thead>
+              <tr>
+                <th>English Name</th>
+                <th>Urdu Name</th>
+                <th>City</th>
+                <th class="text-right">Default Disc.</th>
+                <th>Phone</th>
+                <th class="text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="manage-sellers-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: RECORD DETAIL VIEWER ==================== -->
+  <div id="record-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="record-modal-title">
+    <div class="modal modal-xl">
+      <div class="modal-header">
+        <div>
+          <h3 id="record-modal-title">Record Detail</h3>
+          <p id="record-modal-subtitle" class="muted"></p>
+        </div>
+        <button type="button" class="icon-btn" data-close-modal="record-modal" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body" id="record-modal-body"></div>
+      <div class="modal-footer record-modal-footer">
+        <button type="button" id="btn-modal-delete-record" class="btn btn-danger-outline">Delete Record</button>
+        <div class="modal-footer-right">
+          <button type="button" id="btn-modal-csv-record" class="btn btn-secondary">Export CSV</button>
+          <button type="button" id="btn-modal-print-record" class="btn btn-secondary">Print A4 Invoice</button>
+          <button type="button" id="btn-modal-edit-record" class="btn btn-primary">Edit in Builder</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== PRINT-ONLY A4 INVOICE CONTAINER ==================== -->
+  <section id="print-invoice" class="print-invoice" aria-hidden="true"></section>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

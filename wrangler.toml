@@ -1,0 +1,8 @@
+name = "bookstore-ledger"
+compatibility_date = "2026-01-01"
+pages_build_output_dir = "public"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "bookstore-ledger-db"
+database_id = "379feb0b-8436-40be-8e28-7c1de26e3faa"

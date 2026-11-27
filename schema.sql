@@ -1,0 +1,98 @@
+PRAGMA foreign_keys = ON;
+
+-- 1. Sellers / Consignment Partners
+CREATE TABLE IF NOT EXISTS sellers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  urdu_name TEXT NOT NULL DEFAULT '',
+  city TEXT NOT NULL DEFAULT '',
+  default_discount REAL NOT NULL DEFAULT 25,
+  phone TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 2. Master Book Catalog
+CREATE TABLE IF NOT EXISTS books (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  publisher TEXT NOT NULL DEFAULT '',
+  language TEXT NOT NULL DEFAULT 'ur' CHECK (language IN ('ur', 'ar', 'en')),
+  retail_price INTEGER NOT NULL DEFAULT 0,
+  is_active INTEGER NOT NULL DEFAULT 1
+);
+
+-- 3. Monthly Consignment / Exchange / Sales Records
+CREATE TABLE IF NOT EXISTS monthly_records (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  seller_id INTEGER NOT NULL,
+  month_label TEXT NOT NULL,
+  record_date TEXT NOT NULL,
+  record_type TEXT NOT NULL DEFAULT 'Exchange / تبادلہ',
+  grand_total INTEGER NOT NULL DEFAULT 0,
+  notes TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE RESTRICT
+);
+
+-- 4. Line Items per Monthly Record
+CREATE TABLE IF NOT EXISTS record_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  record_id INTEGER NOT NULL,
+  book_id INTEGER NOT NULL,
+  copies INTEGER NOT NULL DEFAULT 1,
+  item_date TEXT NOT NULL DEFAULT '',
+  unit_price INTEGER NOT NULL DEFAULT 0,
+  discount_percent REAL NOT NULL DEFAULT 25,
+  discounted_price INTEGER NOT NULL DEFAULT 0,
+  line_total INTEGER NOT NULL DEFAULT 0,
+  FOREIGN KEY (record_id) REFERENCES monthly_records(id) ON DELETE CASCADE,
+  FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE RESTRICT
+);
+
+-- Performance Indexes
+CREATE INDEX IF NOT EXISTS idx_books_active_title ON books(is_active, title);
+CREATE INDEX IF NOT EXISTS idx_books_publisher ON books(publisher);
+CREATE INDEX IF NOT EXISTS idx_records_seller ON monthly_records(seller_id);
+CREATE INDEX IF NOT EXISTS idx_records_date ON monthly_records(record_date DESC);
+CREATE INDEX IF NOT EXISTS idx_record_items_record ON record_items(record_id);
+CREATE INDEX IF NOT EXISTS idx_record_items_book ON record_items(book_id);
+
+-- ============================================================
+-- Sample Seed Data (Sellers, Urdu/Arabic/English Books & Ledgers)
+-- ============================================================
+
+INSERT INTO sellers (name, urdu_name, city, default_discount, phone) VALUES
+  ('Ahmed Book Corporation', 'احمد بک کارپوریشن', 'Lahore', 25, '042-37224510'),
+  ('Sang-e-Meel Publications', 'سنگِ میل پبلیکیشنز', 'Lahore', 30, '042-37220100'),
+  ('Maktaba-e-Daniyal', 'مکتبہ دانیال', 'Karachi', 25, '021-35830244'),
+  ('Darussalam Publishers', 'دارالسلام پبلشرز', 'Rawalpindi', 35, '051-5512801');
+
+INSERT INTO books (title, publisher, language, retail_price, is_active) VALUES
+  ('آبِ گم', 'سنگِ میل پبلیکیشنز', 'ur', 1800, 1),
+  ('راجہ گدھ', 'سنگِ میل پبلیکیشنز', 'ur', 1600, 1),
+  ('شہاب نامہ', 'سنگِ میل پبلیکیشنز', 'ur', 2800, 1),
+  ('اُداس نسلیں', 'سنگِ میل پبلیکیشنز', 'ur', 1950, 1),
+  ('کلیاتِ اقبال (اردو)', 'اقبال اکادمی پاکستان', 'ur', 1500, 1),
+  ('غبارِ خاطر', 'مکتبہ جمال', 'ur', 1200, 1),
+  ('زاویہ (حصہ اول)', 'سنگِ میل پبلیکیشنز', 'ur', 1400, 1),
+  ('الرحیق المختوم', 'المکتبۃ السلفیۃ', 'ar', 2200, 1),
+  ('رياض الصالحين', 'دارالسلام', 'ar', 1900, 1),
+  ('مقدمة ابن خلدون', 'دار الفكر', 'ar', 3200, 1),
+  ('Pakistan: A Hard Country', 'Penguin Books', 'en', 2400, 1),
+  ('The Reconstruction of Religious Thought in Islam', 'Oxford University Press', 'en', 1650, 1),
+  ('Jinnah of Pakistan', 'Oxford University Press', 'en', 2100, 1),
+  ('A History of Urdu Literature', 'Oxford University Press', 'en', 2600, 1);
+
+-- Sample Monthly Records
+INSERT INTO monthly_records (seller_id, month_label, record_date, record_type, grand_total, notes) VALUES
+  (1, 'October 2026', '2026-10-28', 'Exchange / تبادلہ', 13875, 'Monthly exchange consignment settled via Lahore cargo.'),
+  (2, 'November 2026', '2026-11-15', 'Sale', 13545, 'Direct cash purchase batch for winter display.');
+
+INSERT INTO record_items (record_id, book_id, copies, item_date, unit_price, discount_percent, discounted_price, line_total) VALUES
+  (1, 1, 5, '2026-10-12', 1800, 25, 1350, 6750),
+  (1, 5, 3, '2026-10-18', 1500, 25, 1125, 3375),
+  (1, 11, 2, '2026-10-25', 2500, 25, 1875, 3750),
+  (2, 2, 4, '2026-11-10', 1600, 30, 1120, 4480),
+  (2, 3, 3, '2026-11-12', 2800, 30, 1960, 5880),
+  (2, 9, 2, '2026-11-15', 1900, 30, 1330, 2660),
+  (2, 12, 1, '2026-11-15', 750, 30, 525, 525);
