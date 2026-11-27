@@ -1,4 +1,4 @@
-import { requireAdmin, requireAuth } from '../../lib/auth.js';
+import { ensureBookStockSchema, requireAdmin, requireAuth } from '../../lib/auth.js';
 
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), {
@@ -26,6 +26,13 @@ function parseOptionalDiscount(val) {
   return Math.min(100, Math.max(0, num));
 }
 
+function parseStockValue(val, fallback = 0) {
+  if (val === '' || val === null || val === undefined) return fallback;
+  const num = Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.round(num);
+}
+
 async function syncPublisherDiscount(env, publisher, hasDiscountField, discountVal) {
   if (!publisher) return;
   if (hasDiscountField) {
@@ -46,10 +53,12 @@ async function syncPublisherDiscount(env, publisher, hasDiscountField, discountV
   }
 }
 
-const BOOK_SELECT = `
+const BOOK_WITH_KHATA_SELECT = `
   SELECT
-    b.id, b.title, b.publisher, b.language, b.retail_price, b.is_active,
-    p.default_discount AS publisher_discount
+    b.id, b.title, b.publisher, b.language, b.retail_price, b.stock, b.is_active,
+    p.default_discount AS publisher_discount,
+    COALESCE(kh.khata_copies, 0) AS khata_copies,
+    COALESCE(kh.khata_batches, 0) AS khata_batches
   FROM books b
   LEFT JOIN publishers p ON LOWER(TRIM(b.publisher)) = LOWER(TRIM(p.name))
 `;
@@ -58,13 +67,111 @@ export async function onRequestGet({ request, env }) {
   try {
     const auth = await requireAuth(request, env);
     if (auth.errorResponse) return auth.errorResponse;
+    await ensureBookStockSchema(env.DB);
+
     const url = new URL(request.url);
+    const historyIdParam = url.searchParams.get('history_id');
+
+    // Per-book Seller Khata History
+    if (historyIdParam !== null) {
+      const bookId = Number(historyIdParam);
+      if (!Number.isInteger(bookId) || bookId <= 0) {
+        return json({ error: 'Valid book ID is required.' }, 400);
+      }
+
+      const isSeller = auth.user.role === 'seller';
+      const khataSubquery = isSeller
+        ? `LEFT JOIN (
+             SELECT ri.book_id, SUM(ri.copies) AS khata_copies, COUNT(DISTINCT ri.record_id) AS khata_batches
+             FROM record_items ri
+             JOIN monthly_records mr ON mr.id = ri.record_id
+             WHERE mr.seller_id = ?
+             GROUP BY ri.book_id
+           ) kh ON kh.book_id = b.id`
+        : `LEFT JOIN (
+             SELECT book_id, SUM(copies) AS khata_copies, COUNT(DISTINCT record_id) AS khata_batches
+             FROM record_items
+             GROUP BY book_id
+           ) kh ON kh.book_id = b.id`;
+
+      const bookParams = isSeller ? [Number(auth.user.seller_id), bookId] : [bookId];
+      const book = await env.DB.prepare(`${BOOK_WITH_KHATA_SELECT} ${khataSubquery} WHERE b.id = ?`)
+        .bind(...bookParams)
+        .first();
+
+      if (!book) {
+        return json({ error: 'Book not found.' }, 404);
+      }
+
+      const historyClauses = ['ri.book_id = ?'];
+      const historyParams = [bookId];
+      if (isSeller) {
+        historyClauses.push('mr.seller_id = ?');
+        historyParams.push(Number(auth.user.seller_id));
+      }
+
+      const { results: entries } = await env.DB.prepare(
+        `SELECT
+           ri.id AS item_id,
+           ri.record_id,
+           ri.copies,
+           COALESCE(NULLIF(ri.item_date, ''), mr.record_date) AS item_date,
+           ri.unit_price,
+           ri.discount_percent,
+           ri.discounted_price,
+           ri.line_total,
+           mr.seller_id,
+           mr.month_label,
+           mr.record_date,
+           mr.record_type,
+           s.name AS seller_name,
+           s.urdu_name AS seller_urdu_name
+         FROM record_items ri
+         JOIN monthly_records mr ON mr.id = ri.record_id
+         JOIN sellers s ON s.id = mr.seller_id
+         WHERE ${historyClauses.join(' AND ')}
+         ORDER BY COALESCE(NULLIF(ri.item_date, ''), mr.record_date) DESC, mr.id DESC, ri.id DESC`
+      )
+        .bind(...historyParams)
+        .all();
+
+      const rows = entries || [];
+      const totalKhataCopies = rows.reduce((sum, r) => sum + (Number(r.copies) || 0), 0);
+      const totalKhataValue = rows.reduce((sum, r) => sum + (Number(r.line_total) || 0), 0);
+
+      return json({
+        book,
+        entries: rows,
+        total_khata_copies: totalKhataCopies,
+        total_khata_value: totalKhataValue,
+      });
+    }
+
     const q = (url.searchParams.get('q') || '').trim();
     const lang = (url.searchParams.get('lang') || '').trim().toLowerCase();
     const includeInactive = url.searchParams.get('include_inactive') === '1';
 
     const clauses = [];
     const params = [];
+    const isSeller = auth.user.role === 'seller';
+
+    const khataJoin = isSeller
+      ? `LEFT JOIN (
+           SELECT ri.book_id, SUM(ri.copies) AS khata_copies, COUNT(DISTINCT ri.record_id) AS khata_batches
+           FROM record_items ri
+           JOIN monthly_records mr ON mr.id = ri.record_id
+           WHERE mr.seller_id = ?
+           GROUP BY ri.book_id
+         ) kh ON kh.book_id = b.id`
+      : `LEFT JOIN (
+           SELECT book_id, SUM(copies) AS khata_copies, COUNT(DISTINCT record_id) AS khata_batches
+           FROM record_items
+           GROUP BY book_id
+         ) kh ON kh.book_id = b.id`;
+
+    if (isSeller) {
+      params.push(Number(auth.user.seller_id));
+    }
 
     if (!includeInactive) {
       clauses.push('b.is_active = 1');
@@ -80,7 +187,8 @@ export async function onRequestGet({ request, env }) {
 
     const whereSql = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
     const sql = `
-      ${BOOK_SELECT}
+      ${BOOK_WITH_KHATA_SELECT}
+      ${khataJoin}
       ${whereSql}
       ORDER BY b.publisher COLLATE NOCASE ASC, b.title COLLATE NOCASE ASC
     `;
@@ -96,11 +204,14 @@ export async function onRequestPost({ request, env }) {
   try {
     const auth = await requireAdmin(request, env);
     if (auth.errorResponse) return auth.errorResponse;
+    await ensureBookStockSchema(env.DB);
+
     const body = await request.json();
     const title = String(body.title || '').trim();
     const publisher = String(body.publisher || '').trim();
     const language = normalizeLanguage(body.language);
     const retailPrice = Math.max(0, Math.round(Number(body.retail_price) || 0));
+    const stock = parseStockValue(body.stock, 0);
 
     if (!title) {
       return json({ error: 'Book title is required.' }, 400);
@@ -110,13 +221,21 @@ export async function onRequestPost({ request, env }) {
     await syncPublisherDiscount(env, publisher, hasDiscount, body.publisher_discount);
 
     const result = await env.DB.prepare(
-      `INSERT INTO books (title, publisher, language, retail_price, is_active)
-       VALUES (?, ?, ?, ?, 1)`
+      `INSERT INTO books (title, publisher, language, retail_price, stock, is_active)
+       VALUES (?, ?, ?, ?, ?, 1)`
     )
-      .bind(title, publisher, language, retailPrice)
+      .bind(title, publisher, language, retailPrice, stock)
       .run();
 
-    const book = await env.DB.prepare(`${BOOK_SELECT} WHERE b.id = ?`)
+    const book = await env.DB.prepare(
+      `${BOOK_WITH_KHATA_SELECT}
+       LEFT JOIN (
+         SELECT book_id, SUM(copies) AS khata_copies, COUNT(DISTINCT record_id) AS khata_batches
+         FROM record_items
+         GROUP BY book_id
+       ) kh ON kh.book_id = b.id
+       WHERE b.id = ?`
+    )
       .bind(result.meta.last_row_id)
       .first();
 
@@ -130,6 +249,8 @@ export async function onRequestPut({ request, env }) {
   try {
     const auth = await requireAdmin(request, env);
     if (auth.errorResponse) return auth.errorResponse;
+    await ensureBookStockSchema(env.DB);
+
     const body = await request.json();
     const id = Number(body.id);
     if (!Number.isInteger(id) || id <= 0) {
@@ -146,24 +267,36 @@ export async function onRequestPut({ request, env }) {
       return json({ error: 'Book title is required.' }, 400);
     }
 
+    const existing = await env.DB.prepare('SELECT id, stock FROM books WHERE id = ?').bind(id).first();
+    if (!existing) {
+      return json({ error: 'Book not found.' }, 404);
+    }
+
+    const hasStock = Object.prototype.hasOwnProperty.call(body, 'stock');
+    const stock = hasStock ? parseStockValue(body.stock, existing.stock) : existing.stock;
+
     const hasDiscount = Object.prototype.hasOwnProperty.call(body, 'publisher_discount');
     await syncPublisherDiscount(env, publisher, hasDiscount, body.publisher_discount);
 
     await env.DB.prepare(
       `UPDATE books
-       SET title = ?, publisher = ?, language = ?, retail_price = ?, is_active = ?
+       SET title = ?, publisher = ?, language = ?, retail_price = ?, stock = ?, is_active = ?
        WHERE id = ?`
     )
-      .bind(title, publisher, language, retailPrice, isActive, id)
+      .bind(title, publisher, language, retailPrice, stock, isActive, id)
       .run();
 
-    const book = await env.DB.prepare(`${BOOK_SELECT} WHERE b.id = ?`)
+    const book = await env.DB.prepare(
+      `${BOOK_WITH_KHATA_SELECT}
+       LEFT JOIN (
+         SELECT book_id, SUM(copies) AS khata_copies, COUNT(DISTINCT record_id) AS khata_batches
+         FROM record_items
+         GROUP BY book_id
+       ) kh ON kh.book_id = b.id
+       WHERE b.id = ?`
+    )
       .bind(id)
       .first();
-
-    if (!book) {
-      return json({ error: 'Book not found.' }, 404);
-    }
 
     return json({ book });
   } catch (err) {

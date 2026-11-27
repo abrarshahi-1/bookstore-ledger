@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS books (
   publisher TEXT NOT NULL DEFAULT '',
   language TEXT NOT NULL DEFAULT 'ur' CHECK (language IN ('ur', 'ar', 'en')),
   retail_price INTEGER NOT NULL DEFAULT 0,
+  stock INTEGER NOT NULL DEFAULT 0,
   is_active INTEGER NOT NULL DEFAULT 1,
   custom_discount REAL DEFAULT NULL
 );

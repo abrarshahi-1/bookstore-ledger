@@ -1,4 +1,4 @@
-import { requireAdmin, requireAuth } from '../../lib/auth.js';
+import { ensureBookStockSchema, requireAdmin, requireAuth } from '../../lib/auth.js';
 
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), {
@@ -194,10 +194,22 @@ export async function onRequestGet({ request, env }) {
   }
 }
 
+function buildStockDeltaStatements(db, deltaByBook) {
+  const stmts = [];
+  for (const [bookId, delta] of deltaByBook.entries()) {
+    if (!delta) continue;
+    stmts.push(
+      db.prepare('UPDATE books SET stock = stock + ? WHERE id = ?').bind(delta, bookId)
+    );
+  }
+  return stmts;
+}
+
 export async function onRequestPost({ request, env }) {
   try {
     const auth = await requireAdmin(request, env);
     if (auth.errorResponse) return auth.errorResponse;
+    await ensureBookStockSchema(env.DB);
     const body = await request.json();
     const existingId = body.id ? Number(body.id) : null;
     const sellerId = Number(body.seller_id);
@@ -241,6 +253,20 @@ export async function onRequestPost({ request, env }) {
         return json({ error: 'Record to update was not found.' }, 404);
       }
 
+      const { results: oldRows } = await env.DB.prepare(
+        'SELECT book_id, SUM(copies) AS copies FROM record_items WHERE record_id = ? GROUP BY book_id'
+      )
+        .bind(existingId)
+        .all();
+
+      const deltaByBook = new Map();
+      for (const row of oldRows || []) {
+        deltaByBook.set(row.book_id, (deltaByBook.get(row.book_id) || 0) + Number(row.copies || 0));
+      }
+      for (const item of computedItems) {
+        deltaByBook.set(item.book_id, (deltaByBook.get(item.book_id) || 0) - item.copies);
+      }
+
       const stmts = [
         env.DB.prepare(
           `UPDATE monthly_records
@@ -264,6 +290,7 @@ export async function onRequestPost({ request, env }) {
             item.line_total
           )
         ),
+        ...buildStockDeltaStatements(env.DB, deltaByBook),
       ];
 
       await env.DB.batch(stmts);
@@ -282,6 +309,11 @@ export async function onRequestPost({ request, env }) {
     const newRecordId = insertRes.meta.last_row_id;
 
     try {
+      const deductByBook = new Map();
+      for (const item of computedItems) {
+        deductByBook.set(item.book_id, (deductByBook.get(item.book_id) || 0) - item.copies);
+      }
+
       const itemStmts = computedItems.map((item) =>
         env.DB.prepare(
           `INSERT INTO record_items
@@ -298,7 +330,7 @@ export async function onRequestPost({ request, env }) {
           item.line_total
         )
       );
-      await env.DB.batch(itemStmts);
+      await env.DB.batch([...itemStmts, ...buildStockDeltaStatements(env.DB, deductByBook)]);
     } catch (itemErr) {
       await env.DB.prepare('DELETE FROM monthly_records WHERE id = ?')
         .bind(newRecordId)
@@ -317,13 +349,26 @@ export async function onRequestDelete({ request, env }) {
   try {
     const auth = await requireAdmin(request, env);
     if (auth.errorResponse) return auth.errorResponse;
+    await ensureBookStockSchema(env.DB);
     const url = new URL(request.url);
     const id = Number(url.searchParams.get('id'));
     if (!Number.isInteger(id) || id <= 0) {
       return json({ error: 'Valid record ID is required.' }, 400);
     }
 
+    const { results: oldRows } = await env.DB.prepare(
+      'SELECT book_id, SUM(copies) AS copies FROM record_items WHERE record_id = ? GROUP BY book_id'
+    )
+      .bind(id)
+      .all();
+
+    const restoreByBook = new Map();
+    for (const row of oldRows || []) {
+      restoreByBook.set(row.book_id, (restoreByBook.get(row.book_id) || 0) + Number(row.copies || 0));
+    }
+
     await env.DB.batch([
+      ...buildStockDeltaStatements(env.DB, restoreByBook),
       env.DB.prepare('DELETE FROM record_items WHERE record_id = ?').bind(id),
       env.DB.prepare('DELETE FROM monthly_records WHERE id = ?').bind(id),
     ]);

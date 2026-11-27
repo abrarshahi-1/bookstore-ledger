@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@400;500;600;700&family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261127g" />
+  <link rel="stylesheet" href="/styles.css?v=20261127h" />
 </head>
 <body>
   <!-- ==================== AUTHENTICATION SCREEN ==================== -->
@@ -257,6 +257,10 @@
                 <label for="new-book-price">Retail Price (Rs)</label>
                 <input type="number" id="new-book-price" class="control" min="0" step="1" required placeholder="1500" />
               </div>
+              <div class="field">
+                <label for="new-book-stock">Stock (Copies)</label>
+                <input type="number" id="new-book-stock" class="control" step="1" value="0" placeholder="0" />
+              </div>
             </div>
             <div class="inline-form-actions">
               <button type="button" id="btn-cancel-add-book" class="btn btn-ghost btn-sm">Cancel</button>
@@ -292,13 +296,15 @@
                   <th>Publisher</th>
                   <th style="width: 115px;" class="text-right">Discount %</th>
                   <th style="width: 100px;">Language</th>
+                  <th style="width: 90px;" class="text-right">Stock</th>
+                  <th style="width: 110px;" class="text-right">In Khata</th>
                   <th style="width: 140px;" class="text-right">Retail Price (Rs)</th>
                   <th id="catalog-actions-col" style="width: 160px;" class="text-right">Actions</th>
                 </tr>
               </thead>
               <tbody id="catalog-tbody">
                 <tr class="empty-row">
-                  <td colspan="7">Loading master catalog...</td>
+                  <td colspan="9">Loading master catalog...</td>
                 </tr>
               </tbody>
             </table>
@@ -508,6 +514,23 @@
     </div>
   </div>
 
+  <!-- ==================== MODAL: BOOK KHATA HISTORY ==================== -->
+  <div id="book-history-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="book-history-title">
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <div>
+          <h3 id="book-history-title">Book Stock &amp; Khata History</h3>
+          <p id="book-history-subtitle" class="muted"></p>
+        </div>
+        <button type="button" class="icon-btn" data-close-modal="book-history-modal" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body" id="book-history-body"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-modal="book-history-modal">Close</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== MODAL: CHANGE PASSWORD ==================== -->
   <div id="change-password-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="change-password-title">
     <div class="modal">
@@ -542,6 +565,6 @@
   <!-- Toast Container -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="/app.js?v=20261127g"></script>
+  <script src="/app.js?v=20261127h"></script>
 </body>
 </html>

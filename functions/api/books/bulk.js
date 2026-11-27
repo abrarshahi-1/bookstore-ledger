@@ -1,4 +1,4 @@
-import { requireAdmin } from '../../../lib/auth.js';
+import { ensureBookStockSchema, requireAdmin } from '../../../lib/auth.js';
 
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), {
@@ -35,10 +35,20 @@ function parseOptionalDiscount(val) {
   return Math.min(100, Math.max(0, num));
 }
 
+function parseOptionalStock(val) {
+  if (val === '' || val === null || val === undefined) return undefined;
+  const cleaned = String(val).replace(/[^\d-]/g, '');
+  if (!cleaned || cleaned === '-') return undefined;
+  const num = Number(cleaned);
+  if (!Number.isFinite(num)) return undefined;
+  return Math.round(num);
+}
+
 export async function onRequestPost({ request, env }) {
   try {
     const auth = await requireAdmin(request, env);
     if (auth.errorResponse) return auth.errorResponse;
+    await ensureBookStockSchema(env.DB);
     const body = await request.json();
     const incoming = Array.isArray(body.books) ? body.books : [];
 
@@ -71,11 +81,13 @@ export async function onRequestPost({ request, env }) {
       }
 
       const language = inferLanguage(item.language, title);
+      const stock = parseOptionalStock(item.stock);
       deduped.set(makeKey(title, publisher), {
         title,
         publisher,
         retail_price: retailPrice,
         language,
+        stock,
       });
 
       if (publisher) {
@@ -114,20 +126,30 @@ export async function onRequestPost({ request, env }) {
     for (const [key, item] of deduped.entries()) {
       const existingId = existingMap.get(key);
       if (existingId) {
-        statements.push(
-          env.DB.prepare(
-            `UPDATE books
-             SET retail_price = ?, language = ?, is_active = 1
-             WHERE id = ?`
-          ).bind(item.retail_price, item.language, existingId)
-        );
+        if (item.stock !== undefined) {
+          statements.push(
+            env.DB.prepare(
+              `UPDATE books
+               SET retail_price = ?, language = ?, stock = ?, is_active = 1
+               WHERE id = ?`
+            ).bind(item.retail_price, item.language, item.stock, existingId)
+          );
+        } else {
+          statements.push(
+            env.DB.prepare(
+              `UPDATE books
+               SET retail_price = ?, language = ?, is_active = 1
+               WHERE id = ?`
+            ).bind(item.retail_price, item.language, existingId)
+          );
+        }
         updated += 1;
       } else {
         statements.push(
           env.DB.prepare(
-            `INSERT INTO books (title, publisher, language, retail_price, is_active)
-             VALUES (?, ?, ?, ?, 1)`
-          ).bind(item.title, item.publisher, item.language, item.retail_price)
+            `INSERT INTO books (title, publisher, language, retail_price, stock, is_active)
+             VALUES (?, ?, ?, ?, ?, 1)`
+          ).bind(item.title, item.publisher, item.language, item.retail_price, item.stock ?? 0)
         );
         inserted += 1;
       }

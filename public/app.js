@@ -782,6 +782,10 @@ function renderAutocomplete(query) {
         book.publisher_discount !== null && book.publisher_discount !== undefined
           ? `<span class="badge">${book.publisher_discount}% off</span>`
           : '';
+      const stockNum = Number(book.stock || 0);
+      const stockCls =
+        stockNum > 0 ? 'badge-stock-ok' : stockNum < 0 ? 'badge-stock-low' : 'badge-stock-zero';
+      const stockBadge = `<span class="badge ${stockCls}">Stock: ${stockNum}</span>`;
       return `
         <div class="ac-item ${index === 0 ? 'active' : ''}" data-ac-index="${index}" role="option">
           <div class="ac-main">
@@ -789,6 +793,7 @@ function renderAutocomplete(query) {
             <div class="ac-publisher ${pubFmt.cls}" dir="${pubFmt.dir}">${escapeHtml(book.publisher || 'Unknown Publisher')}</div>
           </div>
           <div class="ac-meta">
+            ${stockBadge}
             ${discBadge}
             <span class="badge badge-${book.language}">${book.language.toUpperCase()}</span>
             <span class="ac-price">${formatRs(book.retail_price)}</span>
@@ -859,6 +864,7 @@ async function saveBuilderRecord() {
     document.getElementById('editing-record-meta').textContent = ` — ${res.record.seller_name} (${res.record.month_label})`;
     document.getElementById('editing-banner').classList.remove('hidden');
     saveBtn.textContent = 'Update Monthly Record';
+    loadBooks().catch(() => {});
 
     showToast(
       res.updated
@@ -1167,7 +1173,7 @@ function renderCatalogTable() {
 
   if (!filtered.length) {
     tbody.innerHTML =
-      `<tr class="empty-row"><td colspan="${isAdmin ? 7 : 6}">No books match your search criteria.</td></tr>`;
+      `<tr class="empty-row"><td colspan="${isAdmin ? 9 : 8}">No books match your search criteria.</td></tr>`;
     return;
   }
 
@@ -1175,6 +1181,8 @@ function renderCatalogTable() {
     .map((book, idx) => {
       const titleFmt = getTextFormatting(book.title, book.language);
       const pubFmt = getTextFormatting(book.publisher, book.language);
+      const stockNum = Number(book.stock || 0);
+      const khataNum = Number(book.khata_copies || 0);
 
       if (isAdmin && state.catalog.editingBookId === book.id) {
         const discVal =
@@ -1212,6 +1220,12 @@ function renderCatalogTable() {
               </select>
             </td>
             <td class="text-right">
+              <input type="number" class="control control-inline control-num" style="width: 80px;" step="1" data-edit-field="stock" value="${stockNum}" />
+            </td>
+            <td class="num-cell">
+              <button type="button" class="khata-count-btn ${khataNum === 0 ? 'is-zero' : ''}" data-book-history="${book.id}" title="View Seller Khata records for this book">${khataNum}</button>
+            </td>
+            <td class="text-right">
               <input type="number" class="control control-inline control-num" style="width: 105px;" min="0" step="1" data-edit-field="retail_price" value="${book.retail_price}" />
             </td>
             <td class="text-right">
@@ -1225,6 +1239,8 @@ function renderCatalogTable() {
       }
 
       const discDisplay = book.publisher ? formatDiscount(book.publisher_discount) : '—';
+      const stockCls =
+        stockNum > 0 ? 'badge-stock-ok' : stockNum < 0 ? 'badge-stock-low' : 'badge-stock-zero';
       return `
         <tr>
           <td class="col-num">${idx + 1}</td>
@@ -1234,6 +1250,10 @@ function renderCatalogTable() {
             ${book.publisher && book.publisher_discount !== null && book.publisher_discount !== undefined ? `<span class="badge">${discDisplay}</span>` : `<span class="muted">${discDisplay}</span>`}
           </td>
           <td><span class="badge badge-${book.language}">${book.language.toUpperCase()}</span></td>
+          <td class="num-cell"><span class="badge ${stockCls}">${stockNum}</span></td>
+          <td class="num-cell">
+            <button type="button" class="khata-count-btn ${khataNum === 0 ? 'is-zero' : ''}" data-book-history="${book.id}" title="View Seller Khata records for this book">${khataNum} ${khataNum === 1 ? 'copy' : 'copies'}</button>
+          </td>
           <td class="num-cell">${formatRs(book.retail_price)}</td>
           ${
             isAdmin
@@ -1249,6 +1269,83 @@ function renderCatalogTable() {
       `;
     })
     .join('');
+}
+
+async function openBookHistoryModal(bookId) {
+  const modal = document.getElementById('book-history-modal');
+  const titleEl = document.getElementById('book-history-title');
+  const subEl = document.getElementById('book-history-subtitle');
+  const bodyEl = document.getElementById('book-history-body');
+
+  titleEl.textContent = 'Book Stock & Khata History';
+  subEl.textContent = 'Loading...';
+  bodyEl.innerHTML = '<p class="muted">Loading records...</p>';
+  modal.classList.remove('hidden');
+
+  try {
+    const data = await apiFetch(`/api/books?history_id=${bookId}`);
+    const { book, entries, total_khata_copies, total_khata_value } = data;
+    const titleFmt = getTextFormatting(book.title, book.language);
+
+    titleEl.innerHTML = `<span dir="${titleFmt.dir}" class="${titleFmt.cls}">${escapeHtml(book.title)}</span>`;
+    subEl.textContent = `${book.publisher || 'No Publisher'} • Retail: ${formatRs(book.retail_price)}`;
+
+    const rowsHtml = entries.length
+      ? entries
+          .map((e) => {
+            const isSale = String(e.record_type || '').toLowerCase() === 'sale';
+            return `
+              <tr class="clickable-row" data-history-record="${e.record_id}">
+                <td class="num"><strong>#${e.record_id}</strong></td>
+                <td class="num">${escapeHtml(e.item_date)}</td>
+                <td>${escapeHtml(e.month_label)}</td>
+                <td><strong>${escapeHtml(e.seller_name)}</strong></td>
+                <td><span class="badge ${isSale ? 'badge-sale' : 'badge-exchange'}">${escapeHtml(e.record_type)}</span></td>
+                <td class="num-cell"><strong>${Number(e.copies || 0)}</strong></td>
+                <td class="num-cell">${formatRs(e.discounted_price)}</td>
+                <td class="num-cell"><strong>${formatRs(e.line_total)}</strong></td>
+              </tr>
+            `;
+          })
+          .join('')
+      : `<tr class="empty-row"><td colspan="8">No copies of this book have been added to Seller Khata yet.</td></tr>`;
+
+    bodyEl.innerHTML = `
+      <div class="history-metrics">
+        <div>
+          <div class="metric-label">Available Stock</div>
+          <div class="metric-val">${Number(book.stock || 0).toLocaleString('en-PK')} copies</div>
+        </div>
+        <div>
+          <div class="metric-label">${state.user?.role === 'seller' ? 'Your Khata Copies' : 'Added to Seller Khata'}</div>
+          <div class="metric-val">${Number(total_khata_copies || 0).toLocaleString('en-PK')} copies</div>
+        </div>
+        <div>
+          <div class="metric-label">Total Khata Value</div>
+          <div class="metric-val">${formatRs(total_khata_value)}</div>
+        </div>
+      </div>
+      <div class="table-responsive">
+        <table class="ledger-table">
+          <thead>
+            <tr>
+              <th>Ref #</th>
+              <th>Date</th>
+              <th>Period</th>
+              <th>Seller</th>
+              <th>Type</th>
+              <th class="text-right">Copies</th>
+              <th class="text-right">Net Price</th>
+              <th class="text-right">Total</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+    `;
+  } catch (err) {
+    bodyEl.innerHTML = `<p class="muted">${escapeHtml(err.message)}</p>`;
+  }
 }
 
 // RFC-4180 Compliant CSV Parser
@@ -1319,6 +1416,7 @@ async function handleBulkCsvFile(file) {
     let idxPrice = 2;
     let idxLang = 3;
     let idxDiscount = -1;
+    let idxStock = -1;
     let startRow = 0;
 
     if (hasHeader) {
@@ -1332,6 +1430,7 @@ async function handleBulkCsvFile(file) {
       idxPrice = findCol(['price', 'retail', 'rs'], 2);
       idxLang = findCol(['lang'], 3);
       idxDiscount = findCol(['discount', 'disc'], -1);
+      idxStock = findCol(['stock', 'qty', 'quantity'], -1);
     }
 
     const booksPayload = [];
@@ -1347,6 +1446,9 @@ async function handleBulkCsvFile(file) {
       };
       if (idxDiscount >= 0 && cols[idxDiscount] !== undefined && cols[idxDiscount] !== '') {
         item.publisher_discount = cols[idxDiscount];
+      }
+      if (idxStock >= 0 && cols[idxStock] !== undefined && cols[idxStock] !== '') {
+        item.stock = cols[idxStock];
       }
       booksPayload.push(item);
     }
@@ -1849,6 +1951,7 @@ function bindEvents() {
       publisher,
       language: document.getElementById('new-book-language').value,
       retail_price: Number(document.getElementById('new-book-price').value),
+      stock: Number(document.getElementById('new-book-stock').value) || 0,
     };
     if (publisher && rawDisc !== '') {
       payload.publisher_discount = Number(rawDisc);
@@ -1878,8 +1981,14 @@ function bindEvents() {
   document.getElementById('catalog-publisher-filter').addEventListener('change', renderCatalogTable);
   document.getElementById('catalog-lang-filter').addEventListener('change', renderCatalogTable);
 
-  // Catalog: inline Edit / Save / Cancel / Delete
+  // Catalog: inline Edit / Save / Cancel / Delete & Book Khata History
   document.getElementById('catalog-tbody').addEventListener('click', async (e) => {
+    const historyBtn = e.target.closest('[data-book-history]');
+    if (historyBtn) {
+      openBookHistoryModal(Number(historyBtn.dataset.bookHistory));
+      return;
+    }
+
     if (state.user?.role !== 'admin') return;
     const editBtn = e.target.closest('[data-edit-book]');
     if (editBtn) {
@@ -1908,6 +2017,7 @@ function bindEvents() {
         title: tr.querySelector('[data-edit-field="title"]').value.trim(),
         publisher,
         language: tr.querySelector('[data-edit-field="language"]').value,
+        stock: Number(tr.querySelector('[data-edit-field="stock"]').value) || 0,
         retail_price: Number(tr.querySelector('[data-edit-field="retail_price"]').value),
       };
       if (publisher) {
@@ -2031,11 +2141,19 @@ function bindEvents() {
       document.getElementById('record-modal').classList.add('hidden');
       state.ledgers.activeDetail = null;
       if (state.builder.editingId === id) resetBuilderToNew();
-      await loadLedgers();
+      await Promise.all([loadLedgers(), loadBooks()]);
       showToast(`Record #${id} deleted.`, 'success');
     } catch (err) {
       showToast(err.message, 'error');
     }
+  });
+
+  // Click a row in Book Khata History modal to open the full Ledger Detail modal
+  document.getElementById('book-history-body').addEventListener('click', (e) => {
+    const row = e.target.closest('tr[data-history-record]');
+    if (!row) return;
+    document.getElementById('book-history-modal').classList.add('hidden');
+    openRecordDetailModal(Number(row.dataset.historyRecord));
   });
 
   // Authentication forms & user bar actions
