@@ -52,6 +52,18 @@ function formatRs(amount) {
   return `Rs ${num.toLocaleString('en-PK')}`;
 }
 
+function normalizeStoredRecordType(rawType) {
+  return String(rawType || '').trim().toLowerCase() === 'sale' ? 'Sale' : 'Purchase';
+}
+
+function formatRecordTypeForRole(rawType, role = state.user?.role) {
+  const canonical = normalizeStoredRecordType(rawType);
+  if (role === 'seller') {
+    return canonical === 'Sale' ? 'Purchase' : 'Sale';
+  }
+  return canonical;
+}
+
 function formatDiscount(val) {
   if (val === null || val === undefined || val === '') return '—';
   const num = Number(val);
@@ -743,7 +755,7 @@ function resetBuilderToNew() {
   document.getElementById('editing-banner').classList.add('hidden');
   document.getElementById('builder-month').value = currentMonthLabel();
   document.getElementById('builder-date').value = todayISO();
-  document.getElementById('builder-type').value = 'Exchange / تبادلہ';
+  document.getElementById('builder-type').value = 'Purchase';
   document.getElementById('builder-notes').value = '';
   document.getElementById('btn-save-record').textContent = 'Save Monthly Record';
   renderBuilderTable();
@@ -755,7 +767,7 @@ function loadRecordIntoBuilder(record, items) {
   updateSellerMetaHint();
   document.getElementById('builder-month').value = record.month_label;
   document.getElementById('builder-date').value = record.record_date;
-  document.getElementById('builder-type').value = record.record_type;
+  document.getElementById('builder-type').value = normalizeStoredRecordType(record.record_type);
   document.getElementById('builder-notes').value = record.notes || '';
 
   state.builder.rows = items.map((item) =>
@@ -1003,7 +1015,7 @@ function printInvoice(invoiceData) {
         <div style="font-size: 9.5pt; color: #333; margin-top: 2px;">${[invoiceData.seller_city, invoiceData.seller_phone].filter(Boolean).map(escapeHtml).join(' | ')}</div>
       </div>
       <div class="inv-meta">
-        <div class="inv-type-badge">${escapeHtml(invoiceData.record_type)}</div>
+        <div class="inv-type-badge">${escapeHtml(formatRecordTypeForRole(invoiceData.record_type))}</div>
         <div><strong>Period:</strong> ${escapeHtml(invoiceData.month_label)}</div>
         <div><strong>Date:</strong> ${escapeHtml(invoiceData.record_date)}</div>
         ${invoiceData.id ? `<div><strong>Ledger Ref:</strong> #${invoiceData.id}</div>` : ''}
@@ -1059,7 +1071,7 @@ function exportRecordCsv(invoiceData) {
   }
 
   const lines = [
-    ['Seller', invoiceData.seller_name, 'Period', invoiceData.month_label, 'Date', invoiceData.record_date, 'Type', invoiceData.record_type],
+    ['Seller', invoiceData.seller_name, 'Period', invoiceData.month_label, 'Date', invoiceData.record_date, 'Type', formatRecordTypeForRole(invoiceData.record_type)],
     [],
     ['#', 'Publisher', 'Title', 'Copies', 'Date', 'Price (Rs)', 'Discount %', 'Discount Price (Rs)', 'Total Price (Rs)'],
   ];
@@ -1356,14 +1368,15 @@ async function openBookHistoryModal(bookId) {
     const rowsHtml = entries.length
       ? entries
           .map((e) => {
-            const isSale = String(e.record_type || '').toLowerCase() === 'sale';
+            const displayType = formatRecordTypeForRole(e.record_type);
+            const isSale = displayType === 'Sale';
             return `
               <tr class="clickable-row" data-history-record="${e.record_id}">
                 <td class="num"><strong>#${e.record_id}</strong></td>
                 <td class="num">${escapeHtml(e.item_date)}</td>
                 <td>${escapeHtml(e.month_label)}</td>
                 <td><strong>${escapeHtml(e.seller_name)}</strong></td>
-                <td><span class="badge ${isSale ? 'badge-sale' : 'badge-exchange'}">${escapeHtml(e.record_type)}</span></td>
+                <td><span class="badge ${isSale ? 'badge-sale' : 'badge-purchase'}">${escapeHtml(displayType)}</span></td>
                 <td class="num-cell"><strong>${Number(e.copies || 0)}</strong></td>
                 <td class="num-cell">${formatRs(e.discounted_price)}</td>
                 <td class="num-cell"><strong>${formatRs(e.line_total)}</strong></td>
@@ -1649,7 +1662,8 @@ function renderLedgersTable() {
 
   tbody.innerHTML = state.ledgers.records
     .map((r) => {
-      const isSale = r.record_type.toLowerCase() === 'sale';
+      const displayType = formatRecordTypeForRole(r.record_type);
+      const isSale = displayType === 'Sale';
       return `
         <tr class="clickable-row" data-open-record="${r.id}">
           <td class="num"><strong>#${r.id}</strong></td>
@@ -1659,7 +1673,7 @@ function renderLedgersTable() {
             ${r.seller_urdu_name ? `<div class="muted font-urdu" dir="rtl" style="font-size:12.5px; line-height:1.7;">${escapeHtml(r.seller_urdu_name)}</div>` : ''}
           </td>
           <td>${escapeHtml(r.month_label)}</td>
-          <td><span class="badge ${isSale ? 'badge-sale' : 'badge-exchange'}">${escapeHtml(r.record_type)}</span></td>
+          <td><span class="badge ${isSale ? 'badge-sale' : 'badge-purchase'}">${escapeHtml(displayType)}</span></td>
           <td class="num-cell">${Number(r.total_copies || 0).toLocaleString('en-PK')}</td>
           <td class="num-cell"><strong>${formatRs(r.grand_total)}</strong></td>
           <td class="text-right">
@@ -1682,7 +1696,7 @@ async function openRecordDetailModal(recordId) {
 
     document.getElementById('record-modal-title').textContent = `Ledger #${record.id} — ${record.seller_name}`;
     document.getElementById('record-modal-subtitle').textContent =
-      `${record.month_label} • ${record.record_date} • ${record.record_type}`;
+      `${record.month_label} • ${record.record_date} • ${formatRecordTypeForRole(record.record_type)}`;
 
     let totalCopies = 0;
     const rowsHtml = items

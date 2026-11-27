@@ -112,8 +112,26 @@ export async function onRequestGet({ request, env }) {
       params.push(`%${monthParam}%`, `%${monthParam}%`);
     }
     if (typeParam) {
-      clauses.push('r.record_type = ?');
-      params.push(typeParam);
+      const normalized = typeParam.toLowerCase();
+      if (auth.user.role === 'seller') {
+        if (normalized === 'purchase') {
+          clauses.push("LOWER(r.record_type) = 'sale'");
+        } else if (normalized === 'sale') {
+          clauses.push("LOWER(r.record_type) != 'sale'");
+        } else {
+          clauses.push('r.record_type = ?');
+          params.push(typeParam);
+        }
+      } else {
+        if (normalized === 'purchase') {
+          clauses.push("LOWER(r.record_type) != 'sale'");
+        } else if (normalized === 'sale') {
+          clauses.push("LOWER(r.record_type) = 'sale'");
+        } else {
+          clauses.push('r.record_type = ?');
+          params.push(typeParam);
+        }
+      }
     }
 
     const whereSql = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
@@ -215,7 +233,7 @@ export async function onRequestPost({ request, env }) {
     const sellerId = Number(body.seller_id);
     const monthLabel = String(body.month_label || '').trim();
     const recordDate = String(body.record_date || '').trim();
-    const recordType = String(body.record_type || 'Exchange / تبادلہ').trim();
+    const recordType = String(body.record_type || 'Purchase').trim();
     const notes = String(body.notes || '').trim();
     const rawItems = Array.isArray(body.items) ? body.items : [];
 

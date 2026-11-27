@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS monthly_records (
   seller_id INTEGER NOT NULL,
   month_label TEXT NOT NULL,
   record_date TEXT NOT NULL,
-  record_type TEXT NOT NULL DEFAULT 'Exchange / تبادلہ',
+  record_type TEXT NOT NULL DEFAULT 'Purchase',
   grand_total INTEGER NOT NULL DEFAULT 0,
   notes TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -153,7 +153,7 @@ INSERT INTO books (title, publisher, language, retail_price, is_active) VALUES
 
 -- Sample Monthly Records
 INSERT INTO monthly_records (seller_id, month_label, record_date, record_type, grand_total, notes) VALUES
-  (1, 'October 2026', '2026-10-28', 'Exchange / تبادلہ', 13875, 'Monthly exchange consignment settled via Lahore cargo.'),
+  (1, 'October 2026', '2026-10-28', 'Purchase', 13875, 'Monthly consignment settled via Lahore cargo.'),
   (2, 'November 2026', '2026-11-15', 'Sale', 13545, 'Direct cash purchase batch for winter display.');
 
 INSERT INTO record_items (record_id, book_id, copies, item_date, unit_price, discount_percent, discounted_price, line_total) VALUES
