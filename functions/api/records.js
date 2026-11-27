@@ -1,3 +1,5 @@
+import { requireAdmin, requireAuth } from '../../lib/auth.js';
+
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), {
     status,
@@ -65,6 +67,9 @@ async function fetchSingleRecord(env, recordId) {
 
 export async function onRequestGet({ request, env }) {
   try {
+    const auth = await requireAuth(request, env);
+    if (auth.errorResponse) return auth.errorResponse;
+
     const url = new URL(request.url);
     const idParam = url.searchParams.get('id');
 
@@ -78,6 +83,12 @@ export async function onRequestGet({ request, env }) {
       if (!data) {
         return json({ error: 'Record not found.' }, 404);
       }
+      if (
+        auth.user.role === 'seller' &&
+        Number(data.record.seller_id) !== Number(auth.user.seller_id)
+      ) {
+        return json({ error: 'Access denied. You can only view your own records.' }, 403);
+      }
       return json(data);
     }
 
@@ -89,7 +100,10 @@ export async function onRequestGet({ request, env }) {
     const clauses = [];
     const params = [];
 
-    if (sellerIdParam && Number(sellerIdParam) > 0) {
+    if (auth.user.role === 'seller') {
+      clauses.push('r.seller_id = ?');
+      params.push(Number(auth.user.seller_id));
+    } else if (sellerIdParam && Number(sellerIdParam) > 0) {
       clauses.push('r.seller_id = ?');
       params.push(Number(sellerIdParam));
     }
@@ -159,6 +173,8 @@ export async function onRequestGet({ request, env }) {
 
 export async function onRequestPost({ request, env }) {
   try {
+    const auth = await requireAdmin(request, env);
+    if (auth.errorResponse) return auth.errorResponse;
     const body = await request.json();
     const existingId = body.id ? Number(body.id) : null;
     const sellerId = Number(body.seller_id);
@@ -276,6 +292,8 @@ export async function onRequestPost({ request, env }) {
 
 export async function onRequestDelete({ request, env }) {
   try {
+    const auth = await requireAdmin(request, env);
+    if (auth.errorResponse) return auth.errorResponse;
     const url = new URL(request.url);
     const id = Number(url.searchParams.get('id'));
     if (!Number.isInteger(id) || id <= 0) {

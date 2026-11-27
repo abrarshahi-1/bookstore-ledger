@@ -6,6 +6,8 @@ const RTL_REGEX = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\
 const URDU_REGEX = /[پٹچڈڑژکگںہھےی]/;
 
 const state = {
+  user: null,
+  needsAdminSetup: false,
   activeView: 'builder',
   sellers: [],
   books: [],
@@ -103,6 +105,9 @@ async function apiFetch(url, options = {}) {
     ...options,
   });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && !url.startsWith('/api/auth/')) {
+    handleSessionExpired();
+  }
   if (!res.ok) {
     throw new Error(data.error || `Request failed (${res.status})`);
   }
@@ -117,10 +122,141 @@ function getPublisherDiscountByName(publisherName) {
   return Number(found.default_discount);
 }
 
+// -------------------- Authentication & Role UI --------------------
+function showAuthScreen(needsSetup = false) {
+  state.user = null;
+  state.needsAdminSetup = Boolean(needsSetup);
+
+  document.getElementById('app-shell').classList.add('hidden');
+  document.getElementById('auth-screen').classList.remove('hidden');
+
+  const loginForm = document.getElementById('login-form');
+  const setupForm = document.getElementById('setup-form');
+  document.getElementById('login-error').classList.add('hidden');
+  document.getElementById('setup-error').classList.add('hidden');
+
+  if (state.needsAdminSetup) {
+    loginForm.classList.add('hidden');
+    setupForm.classList.remove('hidden');
+    document.getElementById('setup-password').value = '';
+    document.getElementById('setup-password-confirm').value = '';
+    document.getElementById('setup-password').focus();
+  } else {
+    setupForm.classList.add('hidden');
+    loginForm.classList.remove('hidden');
+    document.getElementById('login-password').value = '';
+    document.getElementById('login-username').focus();
+  }
+}
+
+function resetClientDataState() {
+  state.sellers = [];
+  state.books = [];
+  state.publishers = [];
+  state.builder.editingId = null;
+  state.builder.rows = [];
+  state.catalog.editingBookId = null;
+  state.ledgers.records = [];
+  state.ledgers.sellerSummaries = [];
+  state.ledgers.activeDetail = null;
+  document.getElementById('editing-banner').classList.add('hidden');
+  document.getElementById('ledger-seller-filter').value = '';
+  document.getElementById('ledger-month-filter').value = '';
+  document.getElementById('ledger-type-filter').value = '';
+  document.getElementById('catalog-search').value = '';
+  document.getElementById('catalog-lang-filter').value = '';
+  document.getElementById('book-search-input').value = '';
+  document.getElementById('seller-summary-grid').innerHTML = '';
+  document.getElementById('ledgers-tbody').innerHTML = '';
+  document.getElementById('catalog-tbody').innerHTML = '';
+  document.querySelectorAll('.modal-backdrop:not(.hidden)').forEach((m) => m.classList.add('hidden'));
+}
+
+function handleSessionExpired() {
+  if (!state.user) return;
+  resetClientDataState();
+  showAuthScreen(false);
+  showToast('Your session has expired. Please sign in again.', 'error');
+}
+
+function applyRoleUI() {
+  const user = state.user;
+  if (!user) return;
+  const isAdmin = user.role === 'admin';
+
+  const roleBadge = document.getElementById('user-role-badge');
+  roleBadge.textContent = isAdmin ? 'Admin' : 'Seller';
+  roleBadge.className = `role-badge ${isAdmin ? 'role-badge-admin' : 'role-badge-seller'}`;
+
+  const identityEl = document.getElementById('user-identity-label');
+  identityEl.textContent = isAdmin
+    ? user.display_name || user.username
+    : user.seller_name || user.display_name || user.username;
+
+  // Tabs visibility
+  const builderTab = document.querySelector('.tab-btn[data-view="builder"]');
+  const catalogTab = document.querySelector('.tab-btn[data-view="catalog"]');
+  const ledgersTab = document.querySelector('.tab-btn[data-view="ledgers"]');
+  builderTab.classList.toggle('hidden', !isAdmin);
+  catalogTab.classList.toggle('hidden', !isAdmin);
+  ledgersTab.textContent = isAdmin ? 'Seller Ledgers & History' : 'My Ledgers';
+
+  // Ledgers view controls
+  document.getElementById('btn-manage-sellers').classList.toggle('hidden', !isAdmin);
+  document.getElementById('ledger-seller-filter').classList.toggle('hidden', !isAdmin);
+  document.getElementById('ledgers-heading').textContent = isAdmin
+    ? 'Seller Ledgers & History'
+    : 'My Consignment Ledgers';
+  document.getElementById('ledgers-subtitle').textContent = isAdmin
+    ? 'Filter consignment batches by seller, period, or transaction type.'
+    : `Viewing consignment & exchange records for ${user.seller_name || user.username}.`;
+
+  // Record detail modal edit/delete actions (admin only)
+  document.getElementById('btn-modal-delete-record').classList.toggle('hidden', !isAdmin);
+  document.getElementById('btn-modal-edit-record').classList.toggle('hidden', !isAdmin);
+}
+
+async function enterAuthenticatedApp(user) {
+  resetClientDataState();
+  state.user = user;
+  state.needsAdminSetup = false;
+
+  document.getElementById('auth-screen').classList.add('hidden');
+  document.getElementById('app-shell').classList.remove('hidden');
+
+  applyRoleUI();
+
+  if (user.role === 'admin') {
+    document.getElementById('builder-month').value = currentMonthLabel();
+    document.getElementById('builder-date').value = todayISO();
+    renderBuilderTable();
+    try {
+      await Promise.all([loadSellers(), loadPublishers(), loadBooks()]);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+    switchView(resolveInitialView(), false);
+  } else {
+    switchView('ledgers', false);
+  }
+}
+
+async function handleLogout() {
+  try {
+    await apiFetch('/api/auth/logout', { method: 'POST' });
+  } catch {
+    // Ignore logout network error and clear local state anyway
+  }
+  resetClientDataState();
+  showAuthScreen(false);
+  showToast('Signed out.', 'success');
+}
+
 // -------------------- Navigation --------------------
 function switchView(viewName, updateHash = true) {
-  const valid = ['builder', 'catalog', 'ledgers'];
-  const target = valid.includes(viewName) ? viewName : 'builder';
+  const isSeller = state.user?.role === 'seller';
+  const valid = isSeller ? ['ledgers'] : ['builder', 'catalog', 'ledgers'];
+  const target = valid.includes(viewName) ? viewName : valid[0];
   state.activeView = target;
 
   document.querySelectorAll('.tab-btn').forEach((btn) => {
@@ -337,6 +473,17 @@ function openSellerModal(seller = null) {
   document.getElementById('seller-city').value = seller ? seller.city : '';
   document.getElementById('seller-discount').value = seller ? seller.default_discount : 25;
   document.getElementById('seller-phone').value = seller ? seller.phone : '';
+
+  const hasLogin = Boolean(seller && seller.portal_username);
+  document.getElementById('seller-portal-username').value = hasLogin ? seller.portal_username : '';
+  document.getElementById('seller-portal-password').value = '';
+  document.getElementById('seller-portal-active').checked = hasLogin
+    ? seller.portal_active === 1
+    : true;
+  document.getElementById('seller-portal-pass-hint').textContent = hasLogin
+    ? 'Leave password blank to keep the existing password. Clear username to remove portal access.'
+    : 'Enter a username and password (min 6 chars) to let this seller sign in.';
+
   document.getElementById('seller-modal').classList.remove('hidden');
   document.getElementById('seller-name').focus();
 }
@@ -344,13 +491,18 @@ function openSellerModal(seller = null) {
 function renderManageSellersModal() {
   const tbody = document.getElementById('manage-sellers-tbody');
   if (!state.sellers.length) {
-    tbody.innerHTML = '<tr class="empty-row"><td colspan="6">No sellers found.</td></tr>';
+    tbody.innerHTML = '<tr class="empty-row"><td colspan="7">No sellers found.</td></tr>';
     return;
   }
 
   tbody.innerHTML = state.sellers
     .map((s) => {
       const urFmt = getTextFormatting(s.urdu_name, 'ur');
+      const loginBadge = s.portal_username
+        ? s.portal_active === 1
+          ? `<span class="badge badge-sale">@${escapeHtml(s.portal_username)}</span>`
+          : `<span class="badge badge-disabled">@${escapeHtml(s.portal_username)} (Disabled)</span>`
+        : `<span class="muted">Not set</span>`;
       return `
         <tr>
           <td><strong>${escapeHtml(s.name)}</strong></td>
@@ -358,6 +510,7 @@ function renderManageSellersModal() {
           <td>${escapeHtml(s.city || '—')}</td>
           <td class="num-cell">${s.default_discount}%</td>
           <td class="num">${escapeHtml(s.phone || '—')}</td>
+          <td>${loginBadge}</td>
           <td class="text-right">
             <div class="row-actions">
               <button type="button" class="btn btn-secondary btn-sm" data-edit-seller="${s.id}">Edit</button>
@@ -1398,6 +1551,9 @@ function bindEvents() {
       city: document.getElementById('seller-city').value.trim(),
       default_discount: Number(document.getElementById('seller-discount').value),
       phone: document.getElementById('seller-phone').value.trim(),
+      portal_username: document.getElementById('seller-portal-username').value.trim(),
+      portal_password: document.getElementById('seller-portal-password').value,
+      portal_active: document.getElementById('seller-portal-active').checked,
     };
 
     try {
@@ -1616,6 +1772,7 @@ function bindEvents() {
   });
 
   document.getElementById('seller-summary-grid').addEventListener('click', (e) => {
+    if (state.user?.role === 'seller') return;
     const card = e.target.closest('[data-summary-seller]');
     if (!card) return;
     const select = document.getElementById('ledger-seller-filter');
@@ -1682,6 +1839,101 @@ function bindEvents() {
       showToast(err.message, 'error');
     }
   });
+
+  // Authentication forms & user bar actions
+  document.getElementById('login-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById('login-error');
+    const btn = document.getElementById('btn-login-submit');
+    errEl.classList.add('hidden');
+    btn.disabled = true;
+    btn.textContent = 'Signing in...';
+
+    try {
+      const res = await apiFetch('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({
+          username: document.getElementById('login-username').value.trim(),
+          password: document.getElementById('login-password').value,
+        }),
+      });
+      await enterAuthenticatedApp(res.user);
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Sign In';
+    }
+  });
+
+  document.getElementById('setup-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById('setup-error');
+    const btn = document.getElementById('btn-setup-submit');
+    errEl.classList.add('hidden');
+
+    const password = document.getElementById('setup-password').value;
+    const confirm = document.getElementById('setup-password-confirm').value;
+    if (password !== confirm) {
+      errEl.textContent = 'Passwords do not match.';
+      errEl.classList.remove('hidden');
+      return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = 'Creating account...';
+    try {
+      const res = await apiFetch('/api/auth/setup', {
+        method: 'POST',
+        body: JSON.stringify({
+          username: document.getElementById('setup-username').value.trim(),
+          display_name: document.getElementById('setup-display-name').value.trim(),
+          password,
+        }),
+      });
+      showToast('Admin account created.', 'success');
+      await enterAuthenticatedApp(res.user);
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Create Admin Account & Sign In';
+    }
+  });
+
+  document.getElementById('btn-logout').addEventListener('click', handleLogout);
+
+  document.getElementById('btn-change-password').addEventListener('click', () => {
+    document.getElementById('change-password-form').reset();
+    document.getElementById('change-password-modal').classList.remove('hidden');
+    document.getElementById('cp-current').focus();
+  });
+
+  document.getElementById('change-password-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const currentPassword = document.getElementById('cp-current').value;
+    const newPassword = document.getElementById('cp-new').value;
+    const confirmPassword = document.getElementById('cp-confirm').value;
+    if (newPassword !== confirmPassword) {
+      return showToast('New passwords do not match.', 'error');
+    }
+
+    try {
+      await apiFetch('/api/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({
+          current_password: currentPassword,
+          new_password: newPassword,
+        }),
+      });
+      document.getElementById('change-password-modal').classList.add('hidden');
+      showToast('Password updated.', 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
 }
 
 async function init() {
@@ -1690,12 +1942,16 @@ async function init() {
   document.getElementById('builder-date').value = todayISO();
 
   try {
-    await Promise.all([loadSellers(), loadPublishers(), loadBooks()]);
+    const auth = await apiFetch('/api/auth/me');
+    if (auth.authenticated && auth.user) {
+      await enterAuthenticatedApp(auth.user);
+    } else {
+      showAuthScreen(auth.needs_admin_setup);
+    }
   } catch (err) {
+    showAuthScreen(false);
     showToast(err.message, 'error');
   }
-
-  switchView(resolveInitialView(), false);
 }
 
 document.addEventListener('DOMContentLoaded', init);

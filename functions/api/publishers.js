@@ -1,3 +1,5 @@
+import { requireAdmin } from '../../lib/auth.js';
+
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), {
     status,
@@ -14,8 +16,10 @@ function parseDiscount(val) {
   return Math.min(100, Math.max(0, num));
 }
 
-export async function onRequestGet({ env }) {
+export async function onRequestGet({ request, env }) {
   try {
+    const auth = await requireAdmin(request, env);
+    if (auth.errorResponse) return auth.errorResponse;
     // Keep publishers table synced with any publisher present in books
     await env.DB.prepare(
       `INSERT OR IGNORE INTO publishers (name, default_discount)
@@ -86,6 +90,8 @@ async function upsertPublishers(request, env) {
 
 export async function onRequestPost({ request, env }) {
   try {
+    const auth = await requireAdmin(request, env);
+    if (auth.errorResponse) return auth.errorResponse;
     return await upsertPublishers(request, env);
   } catch (err) {
     return json({ error: 'Failed to save publisher discount', details: err.message }, 500);
@@ -94,6 +100,8 @@ export async function onRequestPost({ request, env }) {
 
 export async function onRequestPut({ request, env }) {
   try {
+    const auth = await requireAdmin(request, env);
+    if (auth.errorResponse) return auth.errorResponse;
     return await upsertPublishers(request, env);
   } catch (err) {
     return json({ error: 'Failed to update publisher discount', details: err.message }, 500);

@@ -1,3 +1,5 @@
+import { requireAdmin } from '../../lib/auth.js';
+
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), {
     status,
@@ -54,6 +56,8 @@ const BOOK_SELECT = `
 
 export async function onRequestGet({ request, env }) {
   try {
+    const auth = await requireAdmin(request, env);
+    if (auth.errorResponse) return auth.errorResponse;
     const url = new URL(request.url);
     const q = (url.searchParams.get('q') || '').trim();
     const lang = (url.searchParams.get('lang') || '').trim().toLowerCase();
@@ -90,6 +94,8 @@ export async function onRequestGet({ request, env }) {
 
 export async function onRequestPost({ request, env }) {
   try {
+    const auth = await requireAdmin(request, env);
+    if (auth.errorResponse) return auth.errorResponse;
     const body = await request.json();
     const title = String(body.title || '').trim();
     const publisher = String(body.publisher || '').trim();
@@ -122,6 +128,8 @@ export async function onRequestPost({ request, env }) {
 
 export async function onRequestPut({ request, env }) {
   try {
+    const auth = await requireAdmin(request, env);
+    if (auth.errorResponse) return auth.errorResponse;
     const body = await request.json();
     const id = Number(body.id);
     if (!Number.isInteger(id) || id <= 0) {
@@ -165,6 +173,8 @@ export async function onRequestPut({ request, env }) {
 
 export async function onRequestDelete({ request, env }) {
   try {
+    const auth = await requireAdmin(request, env);
+    if (auth.errorResponse) return auth.errorResponse;
     const url = new URL(request.url);
     const id = Number(url.searchParams.get('id'));
     if (!Number.isInteger(id) || id <= 0) {

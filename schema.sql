@@ -58,6 +58,29 @@ CREATE TABLE IF NOT EXISTS record_items (
   FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE RESTRICT
 );
 
+-- 5. Authentication Accounts (Admin & Consignment Sellers)
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('admin', 'seller')),
+  seller_id INTEGER UNIQUE,
+  display_name TEXT NOT NULL DEFAULT '',
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE CASCADE
+);
+
+-- 6. User Sessions
+CREATE TABLE IF NOT EXISTS sessions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  token_hash TEXT NOT NULL UNIQUE,
+  user_id INTEGER NOT NULL,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
 -- Performance Indexes
 CREATE INDEX IF NOT EXISTS idx_books_active_title ON books(is_active, title);
 CREATE INDEX IF NOT EXISTS idx_books_publisher ON books(publisher);
@@ -65,6 +88,9 @@ CREATE INDEX IF NOT EXISTS idx_records_seller ON monthly_records(seller_id);
 CREATE INDEX IF NOT EXISTS idx_records_date ON monthly_records(record_date DESC);
 CREATE INDEX IF NOT EXISTS idx_record_items_record ON record_items(record_id);
 CREATE INDEX IF NOT EXISTS idx_record_items_book ON record_items(book_id);
+CREATE INDEX IF NOT EXISTS idx_users_seller ON users(seller_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token_hash);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 
 -- ============================================================
 -- Sample Seed Data (Sellers, Urdu/Arabic/English Books & Ledgers)
