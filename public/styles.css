@@ -995,8 +995,10 @@ input[type='number'] {
   }
 
   .inv-table {
-    width: 100%;
+    width: calc(100% - 2px);
+    margin-left: 1px;
     border-collapse: collapse;
+    border: 1px solid #222;
     margin-top: 8px;
     font-size: 9.5pt;
   }
