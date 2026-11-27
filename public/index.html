@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@400;500;600;700&family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261127d" />
+  <link rel="stylesheet" href="/styles.css?v=20261127e" />
 </head>
 <body>
   <!-- ==================== AUTHENTICATION SCREEN ==================== -->
@@ -215,14 +215,17 @@
               <h2 id="catalog-heading" class="section-title">Master Book Catalog</h2>
               <p class="muted" id="catalog-count-label">Loading books...</p>
             </div>
-            <div id="catalog-admin-actions" class="header-actions">
-              <button type="button" id="btn-publisher-discounts" class="btn btn-secondary btn-sm">Publisher Discounts</button>
-              <button type="button" id="btn-download-sample-csv" class="btn btn-ghost btn-sm">Sample CSV</button>
-              <label class="btn btn-secondary btn-sm file-btn">
-                Bulk CSV Import
-                <input type="file" id="csv-file-input" accept=".csv,text/csv" hidden />
-              </label>
-              <button type="button" id="btn-toggle-add-book" class="btn btn-primary btn-sm">+ Add Book</button>
+            <div class="catalog-header-right">
+              <button type="button" id="btn-print-catalog" class="btn btn-secondary btn-sm hidden">Print List</button>
+              <div id="catalog-admin-actions" class="header-actions">
+                <button type="button" id="btn-publisher-discounts" class="btn btn-secondary btn-sm">Publisher Discounts</button>
+                <button type="button" id="btn-download-sample-csv" class="btn btn-ghost btn-sm">Sample CSV</button>
+                <label class="btn btn-secondary btn-sm file-btn">
+                  Bulk CSV Import
+                  <input type="file" id="csv-file-input" accept=".csv,text/csv" hidden />
+                </label>
+                <button type="button" id="btn-toggle-add-book" class="btn btn-primary btn-sm">+ Add Book</button>
+              </div>
             </div>
           </div>
 
@@ -264,9 +267,12 @@
           <!-- Bulk Import Feedback Banner -->
           <div id="bulk-import-status" class="status-banner hidden"></div>
 
-          <!-- Search & Language Filter -->
+          <!-- Search, Publisher & Language Filter -->
           <div class="filter-bar">
             <input type="text" id="catalog-search" class="control" placeholder="Filter catalog by title or publisher..." />
+            <select id="catalog-publisher-filter" class="control control-narrow">
+              <option value="">All Publishers</option>
+            </select>
             <select id="catalog-lang-filter" class="control control-narrow">
               <option value="">All Languages</option>
               <option value="ur">Urdu (ur)</option>
@@ -536,6 +542,6 @@
   <!-- Toast Container -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="/app.js?v=20261127d"></script>
+  <script src="/app.js?v=20261127e"></script>
 </body>
 </html>

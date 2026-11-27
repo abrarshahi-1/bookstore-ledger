@@ -205,7 +205,8 @@ input[type='number'] {
   font-weight: 600;
 }
 
-.header-actions {
+.header-actions,
+.catalog-header-right {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

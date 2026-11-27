@@ -164,7 +164,9 @@ function resetClientDataState() {
   document.getElementById('ledger-month-filter').value = '';
   document.getElementById('ledger-type-filter').value = '';
   document.getElementById('catalog-search').value = '';
+  document.getElementById('catalog-publisher-filter').value = '';
   document.getElementById('catalog-lang-filter').value = '';
+  document.getElementById('btn-print-catalog').classList.add('hidden');
   document.getElementById('book-search-input').value = '';
   document.getElementById('seller-summary-grid').innerHTML = '';
   document.getElementById('ledgers-tbody').innerHTML = '';
@@ -320,9 +322,33 @@ async function loadPublishers() {
   renderPublisherDatalist();
 }
 
+function renderCatalogPublisherFilter() {
+  const select = document.getElementById('catalog-publisher-filter');
+  if (!select) return;
+  const prev = select.value;
+  const pubMap = new Map();
+  for (const b of state.books) {
+    const pub = String(b.publisher || '').trim();
+    if (!pub) continue;
+    const key = pub.toLowerCase();
+    if (!pubMap.has(key)) pubMap.set(key, pub);
+  }
+  const publishers = Array.from(pubMap.values()).sort((a, b) =>
+    a.localeCompare(b, undefined, { sensitivity: 'base' })
+  );
+  select.innerHTML =
+    '<option value="">All Publishers</option>' +
+    publishers.map((p) => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
+  if (prev && publishers.some((p) => p.toLowerCase() === prev.toLowerCase())) {
+    const match = publishers.find((p) => p.toLowerCase() === prev.toLowerCase());
+    select.value = match;
+  }
+}
+
 async function loadBooks() {
   const data = await apiFetch('/api/books');
   state.books = data.books || [];
+  renderCatalogPublisherFilter();
   renderCatalogTable();
 }
 
@@ -1011,13 +1037,20 @@ function exportRecordCsv(invoiceData) {
 }
 
 // -------------------- View 2: Master Book Catalog --------------------
-function renderCatalogTable() {
-  const tbody = document.getElementById('catalog-tbody');
+function getFilteredCatalogBooks() {
   const search = document.getElementById('catalog-search').value.trim().toLowerCase();
+  const publisherFilter = document.getElementById('catalog-publisher-filter').value.trim();
   const langFilter = document.getElementById('catalog-lang-filter').value;
+  const hasFilter = Boolean(search || publisherFilter || langFilter);
 
   const filtered = state.books.filter((b) => {
     if (langFilter && b.language !== langFilter) return false;
+    if (
+      publisherFilter &&
+      String(b.publisher || '').trim().toLowerCase() !== publisherFilter.toLowerCase()
+    ) {
+      return false;
+    }
     if (
       search &&
       !b.title.toLowerCase().includes(search) &&
@@ -1028,8 +1061,84 @@ function renderCatalogTable() {
     return true;
   });
 
+  return { filtered, search, publisherFilter, langFilter, hasFilter };
+}
+
+function printCatalog() {
+  const { filtered, search, publisherFilter, langFilter } = getFilteredCatalogBooks();
+  if (!filtered.length) {
+    showToast('No books match your current filter to print.', 'error');
+    return;
+  }
+
+  const filterParts = [];
+  if (publisherFilter) filterParts.push(`Publisher: ${publisherFilter}`);
+  if (search) filterParts.push(`Search: "${document.getElementById('catalog-search').value.trim()}"`);
+  if (langFilter) filterParts.push(`Language: ${langFilter.toUpperCase()}`);
+
+  const rowsHtml = filtered
+    .map((book, idx) => {
+      const titleFmt = getTextFormatting(book.title, book.language);
+      const pubFmt = getTextFormatting(book.publisher, book.language);
+      return `
+        <tr>
+          <td class="center">${idx + 1}</td>
+          <td dir="${pubFmt.dir}" class="${pubFmt.cls}">${escapeHtml(book.publisher || '—')}</td>
+          <td dir="${titleFmt.dir}" class="${titleFmt.cls}"><strong>${escapeHtml(book.title)}</strong></td>
+          <td class="center">${escapeHtml(book.language.toUpperCase())}</td>
+          <td class="num"><strong>${formatRs(book.retail_price)}</strong></td>
+        </tr>
+      `;
+    })
+    .join('');
+
+  const printEl = document.getElementById('print-invoice');
+  printEl.innerHTML = `
+    <div class="inv-header">
+      <div>
+        <div class="inv-seller-en">Kitab Khata <span class="font-urdu" dir="rtl">کتاب کھاتہ</span></div>
+        <div style="font-size: 11pt; font-weight: 600; margin-top: 2px;">${escapeHtml(publisherFilter ? `${publisherFilter} — Book Price List` : 'Book Catalog Price List')}</div>
+        ${filterParts.length ? `<div style="font-size: 9.5pt; color: #333; margin-top: 3px;">${filterParts.map(escapeHtml).join(' | ')}</div>` : ''}
+      </div>
+      <div class="inv-meta">
+        <div class="inv-type-badge">Retail Price List</div>
+        <div><strong>Total Titles:</strong> ${filtered.length}</div>
+        <div><strong>Date:</strong> ${escapeHtml(todayISO())}</div>
+      </div>
+    </div>
+
+    <table class="inv-table">
+      <thead>
+        <tr>
+          <th class="center" style="width: 34px;">#</th>
+          <th style="width: 24%;">Publisher</th>
+          <th>Title</th>
+          <th class="center" style="width: 64px;">Lang</th>
+          <th class="num" style="width: 110px;">Retail Price</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>
+  `;
+
+  window.print();
+}
+
+function renderCatalogTable() {
+  const tbody = document.getElementById('catalog-tbody');
+  const { filtered, hasFilter } = getFilteredCatalogBooks();
+
   document.getElementById('catalog-count-label').textContent =
     `Showing ${filtered.length} of ${state.books.length} active titles`;
+
+  const printBtn = document.getElementById('btn-print-catalog');
+  if (printBtn) {
+    const showPrint = hasFilter && filtered.length > 0;
+    printBtn.classList.toggle('hidden', !showPrint);
+    if (showPrint) {
+      printBtn.textContent = `Print List (${filtered.length})`;
+    }
+  }
 
   const isAdmin = state.user?.role === 'admin';
 
@@ -1741,7 +1850,9 @@ function bindEvents() {
     e.target.value = '';
   });
 
+  document.getElementById('btn-print-catalog').addEventListener('click', printCatalog);
   document.getElementById('catalog-search').addEventListener('input', renderCatalogTable);
+  document.getElementById('catalog-publisher-filter').addEventListener('change', renderCatalogTable);
   document.getElementById('catalog-lang-filter').addEventListener('change', renderCatalogTable);
 
   // Catalog: inline Edit / Save / Cancel / Delete
