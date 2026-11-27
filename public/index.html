@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@400;500;600;700&family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261127b" />
+  <link rel="stylesheet" href="/styles.css?v=20261127c" />
 </head>
 <body>
   <!-- ==================== AUTHENTICATION SCREEN ==================== -->
@@ -215,7 +215,7 @@
               <h2 id="catalog-heading" class="section-title">Master Book Catalog</h2>
               <p class="muted" id="catalog-count-label">Loading books...</p>
             </div>
-            <div class="header-actions">
+            <div id="catalog-admin-actions" class="header-actions">
               <button type="button" id="btn-publisher-discounts" class="btn btn-secondary btn-sm">Publisher Discounts</button>
               <button type="button" id="btn-download-sample-csv" class="btn btn-ghost btn-sm">Sample CSV</button>
               <label class="btn btn-secondary btn-sm file-btn">
@@ -287,7 +287,7 @@
                   <th style="width: 115px;" class="text-right">Discount %</th>
                   <th style="width: 100px;">Language</th>
                   <th style="width: 140px;" class="text-right">Retail Price (Rs)</th>
-                  <th style="width: 160px;" class="text-right">Actions</th>
+                  <th id="catalog-actions-col" style="width: 160px;" class="text-right">Actions</th>
                 </tr>
               </thead>
               <tbody id="catalog-tbody">
@@ -536,6 +536,6 @@
   <!-- Toast Container -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="/app.js?v=20261127b"></script>
+  <script src="/app.js?v=20261127c"></script>
 </body>
 </html>

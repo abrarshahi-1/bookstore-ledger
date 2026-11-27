@@ -198,8 +198,16 @@ function applyRoleUI() {
   const catalogTab = document.querySelector('.tab-btn[data-view="catalog"]');
   const ledgersTab = document.querySelector('.tab-btn[data-view="ledgers"]');
   builderTab.classList.toggle('hidden', !isAdmin);
-  catalogTab.classList.toggle('hidden', !isAdmin);
+  catalogTab.classList.remove('hidden');
   ledgersTab.textContent = isAdmin ? 'Seller Ledgers & History' : 'My Ledgers';
+
+  // Catalog view controls (read-only for sellers)
+  document.getElementById('catalog-admin-actions').classList.toggle('hidden', !isAdmin);
+  document.getElementById('catalog-actions-col').classList.toggle('hidden', !isAdmin);
+  if (!isAdmin) {
+    document.getElementById('add-book-form').classList.add('hidden');
+    document.getElementById('bulk-import-status').classList.add('hidden');
+  }
 
   // Ledgers view controls
   document.getElementById('btn-manage-sellers').classList.toggle('hidden', !isAdmin);
@@ -237,7 +245,13 @@ async function enterAuthenticatedApp(user) {
     }
     switchView(resolveInitialView(), false);
   } else {
-    switchView('ledgers', false);
+    try {
+      await loadBooks();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+    const initial = resolveInitialView();
+    switchView(initial === 'catalog' ? 'catalog' : 'ledgers', false);
   }
 }
 
@@ -255,8 +269,9 @@ async function handleLogout() {
 // -------------------- Navigation --------------------
 function switchView(viewName, updateHash = true) {
   const isSeller = state.user?.role === 'seller';
-  const valid = isSeller ? ['ledgers'] : ['builder', 'catalog', 'ledgers'];
-  const target = valid.includes(viewName) ? viewName : valid[0];
+  const valid = isSeller ? ['catalog', 'ledgers'] : ['builder', 'catalog', 'ledgers'];
+  const fallback = isSeller ? 'ledgers' : 'builder';
+  const target = valid.includes(viewName) ? viewName : fallback;
   state.activeView = target;
 
   document.querySelectorAll('.tab-btn').forEach((btn) => {
@@ -1016,9 +1031,11 @@ function renderCatalogTable() {
   document.getElementById('catalog-count-label').textContent =
     `Showing ${filtered.length} of ${state.books.length} active titles`;
 
+  const isAdmin = state.user?.role === 'admin';
+
   if (!filtered.length) {
     tbody.innerHTML =
-      '<tr class="empty-row"><td colspan="7">No books match your search criteria.</td></tr>';
+      `<tr class="empty-row"><td colspan="${isAdmin ? 7 : 6}">No books match your search criteria.</td></tr>`;
     return;
   }
 
@@ -1027,7 +1044,7 @@ function renderCatalogTable() {
       const titleFmt = getTextFormatting(book.title, book.language);
       const pubFmt = getTextFormatting(book.publisher, book.language);
 
-      if (state.catalog.editingBookId === book.id) {
+      if (isAdmin && state.catalog.editingBookId === book.id) {
         const discVal =
           book.publisher_discount !== null && book.publisher_discount !== undefined
             ? book.publisher_discount
@@ -1086,12 +1103,16 @@ function renderCatalogTable() {
           </td>
           <td><span class="badge badge-${book.language}">${book.language.toUpperCase()}</span></td>
           <td class="num-cell">${formatRs(book.retail_price)}</td>
-          <td class="text-right">
+          ${
+            isAdmin
+              ? `<td class="text-right">
             <div class="row-actions">
               <button type="button" class="btn btn-secondary btn-sm" data-edit-book="${book.id}">Edit</button>
               <button type="button" class="btn btn-danger-outline btn-sm" data-delete-book="${book.id}">Delete</button>
             </div>
-          </td>
+          </td>`
+              : ''
+          }
         </tr>
       `;
     })
@@ -1683,6 +1704,7 @@ function bindEvents() {
 
   // Catalog: inline Edit / Save / Cancel / Delete
   document.getElementById('catalog-tbody').addEventListener('click', async (e) => {
+    if (state.user?.role !== 'admin') return;
     const editBtn = e.target.closest('[data-edit-book]');
     if (editBtn) {
       state.catalog.editingBookId = Number(editBtn.dataset.editBook);

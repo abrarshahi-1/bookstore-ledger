@@ -1,4 +1,4 @@
-import { requireAdmin } from '../../lib/auth.js';
+import { requireAdmin, requireAuth } from '../../lib/auth.js';
 
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), {
@@ -56,7 +56,7 @@ const BOOK_SELECT = `
 
 export async function onRequestGet({ request, env }) {
   try {
-    const auth = await requireAdmin(request, env);
+    const auth = await requireAuth(request, env);
     if (auth.errorResponse) return auth.errorResponse;
     const url = new URL(request.url);
     const q = (url.searchParams.get('q') || '').trim();
