@@ -2604,8 +2604,9 @@ function renderAccountTransactions(data) {
   } else {
     khataTbody.innerHTML = khata_records
       .map((rec) => {
-        const displayType = getDisplayRecordType(rec.record_type);
-        const typeCls = rec.record_type === 'Purchase' ? 'badge-sale' : 'badge-exchange';
+        const displayType = formatRecordTypeForRole(rec.record_type);
+        const isSaleDisplay = displayType === 'Sale';
+        const typeCls = isSaleDisplay ? 'badge-sale' : 'badge-purchase';
         return `
           <tr>
             <td class="num"><strong>#${rec.id}</strong></td>

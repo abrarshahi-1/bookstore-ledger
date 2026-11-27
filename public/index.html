@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@400;500;600;700&family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261127k" />
+  <link rel="stylesheet" href="/styles.css?v=20261127m" />
 </head>
 <body>
   <!-- ==================== AUTHENTICATION SCREEN ==================== -->
@@ -76,13 +76,23 @@
           </div>
         </div>
         <div class="topbar-controls">
-          <nav class="tabs" role="tablist" aria-label="Primary views">
+          <!-- Cluster 1: Core Workflow tabs -->
+          <nav class="tabs tabs-core" role="tablist" aria-label="Core views">
             <button class="tab-btn active" data-view="builder" role="tab" aria-selected="true">Monthly Record Builder</button>
             <button class="tab-btn" data-view="catalog" role="tab" aria-selected="false">Master Book Catalog</button>
+          </nav>
+
+          <!-- Divider -->
+          <div class="tabs-divider" aria-hidden="true"></div>
+
+          <!-- Cluster 2: Ledger & Accounting tabs -->
+          <nav class="tabs tabs-ledger" role="tablist" aria-label="Ledger &amp; Accounting">
             <button class="tab-btn" data-view="ledgers" role="tab" aria-selected="false">Seller Khata</button>
             <button class="tab-btn" data-view="orders" role="tab" aria-selected="false">Purchase Orders</button>
             <button class="tab-btn" data-view="account" role="tab" aria-selected="false">Accounts &amp; Statements</button>
           </nav>
+
+          <!-- User chip: far right -->
           <div class="user-chip">
             <span id="user-role-badge" class="role-badge"></span>
             <span id="user-identity-label" class="user-identity"></span>
@@ -999,6 +1009,6 @@
   <!-- Toast Container -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="/app.js?v=20261127l"></script>
+  <script src="/app.js?v=20261127m"></script>
 </body>
 </html>
