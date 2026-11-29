@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@400;500;600;700&family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261127o" />
+  <link rel="stylesheet" href="/styles.css?v=20261129a" />
 </head>
 <body>
   <!-- ==================== AUTHENTICATION SCREEN ==================== -->
@@ -99,7 +99,8 @@
         <div id="topbar-controls" class="topbar-controls">
           <!-- Cluster 1: Core Workflow tabs -->
           <nav class="tabs tabs-core" role="tablist" aria-label="Core views">
-            <button class="tab-btn active" data-view="builder" role="tab" aria-selected="true">Monthly Record Builder</button>
+            <button class="tab-btn active" data-view="dashboard" role="tab" aria-selected="true">Dashboard</button>
+            <button class="tab-btn" data-view="builder" role="tab" aria-selected="false">Monthly Record Builder</button>
             <button class="tab-btn" data-view="catalog" role="tab" aria-selected="false">Master Book Catalog</button>
           </nav>
 
@@ -126,8 +127,144 @@
     </header>
 
     <main class="container">
+      <!-- ==================== VIEW 0: EXECUTIVE DASHBOARD ==================== -->
+      <section id="view-dashboard" class="view active" aria-labelledby="dashboard-heading">
+        <div class="dash-header-bar card">
+          <div>
+            <h2 id="dashboard-heading" class="section-title" style="font-size: 20px;">Dashboard</h2>
+            <p class="muted">Overview of Book Exchange, Seller Khata &amp; Monthly Activity</p>
+          </div>
+          <div class="dash-header-actions">
+            <select id="dash-period-filter" class="control control-narrow" aria-label="Filter dashboard by period"></select>
+            <button type="button" id="btn-dash-new-record" class="btn btn-primary">+ New Monthly Record</button>
+          </div>
+        </div>
+
+        <!-- Top Row: 4-Column Executive KPI Grid -->
+        <div class="dash-kpi-grid">
+          <div class="dash-kpi-card">
+            <div class="dash-kpi-label">Net Khata Balance</div>
+            <div id="dash-kpi-khata-main" class="dash-kpi-value dash-text-emerald">Rs 0</div>
+            <div id="dash-kpi-khata-sub" class="dash-kpi-sub">
+              <span>Receivable: <strong class="dash-text-emerald">Rs 0</strong></span>
+              <span>Payable: <strong class="dash-text-rose">Rs 0</strong></span>
+            </div>
+          </div>
+
+          <div class="dash-kpi-card">
+            <div class="dash-kpi-label">Monthly Sales &amp; Purchases</div>
+            <div id="dash-kpi-monthly-main" class="dash-kpi-value">Rs 0</div>
+            <div id="dash-kpi-monthly-sub" class="dash-kpi-sub">
+              <span>Sales: <strong>Rs 0</strong></span>
+              <span>Purchases: <strong>Rs 0</strong></span>
+              <span>0 copies</span>
+            </div>
+          </div>
+
+          <div class="dash-kpi-card">
+            <div class="dash-kpi-label">Open Purchase Orders</div>
+            <div id="dash-kpi-orders-main" class="dash-kpi-value">0</div>
+            <div id="dash-kpi-orders-sub" class="dash-kpi-sub">
+              <span>Pending / Partial value: <strong>Rs 0</strong></span>
+            </div>
+          </div>
+
+          <div class="dash-kpi-card">
+            <div class="dash-kpi-label">Master Book Catalog</div>
+            <div id="dash-kpi-catalog-main" class="dash-kpi-value">0</div>
+            <div id="dash-kpi-catalog-sub" class="dash-kpi-sub">
+              <span>Active titles</span>
+              <span class="dash-text-amber"><strong>0</strong> low stock (&lt; 5)</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Middle Row: 2-Column Actionable Panels -->
+        <div class="dash-mid-grid">
+          <!-- Left Panel: Top Seller & Party Balances -->
+          <div class="card dash-panel">
+            <div class="card-header">
+              <div>
+                <h3 class="section-title">Top Seller &amp; Party Balances</h3>
+                <p class="muted">Highest outstanding balances in Seller Khata</p>
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm" data-dash-goto="ledgers">View All</button>
+            </div>
+            <div id="dash-top-sellers" class="dash-list">
+              <p class="muted">Loading seller balances...</p>
+            </div>
+          </div>
+
+          <!-- Right Panel: Pending Purchase Orders & Low Stock Alerts -->
+          <div class="card dash-panel">
+            <div class="dash-split-section">
+              <div class="card-header" style="margin-bottom: 10px;">
+                <div>
+                  <h3 class="section-title">Pending Purchase Orders</h3>
+                  <p class="muted">Open / partial orders awaiting fulfillment</p>
+                </div>
+                <button type="button" class="btn btn-ghost btn-sm" data-dash-goto="orders">All Orders</button>
+              </div>
+              <div id="dash-open-orders" class="dash-list">
+                <p class="muted">Loading purchase orders...</p>
+              </div>
+            </div>
+
+            <div class="dash-split-divider"></div>
+
+            <div class="dash-split-section">
+              <div class="card-header" style="margin-bottom: 10px;">
+                <div>
+                  <h3 class="section-title">Low Stock Alerts</h3>
+                  <p class="muted">Books with lowest remaining stock</p>
+                </div>
+                <button type="button" class="btn btn-ghost btn-sm" data-dash-goto="catalog">Catalog</button>
+              </div>
+              <div id="dash-low-stock" class="dash-list">
+                <p class="muted">Loading stock alerts...</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Row: Recent Monthly Records & Quick Action Bar -->
+        <div class="card table-card">
+          <div class="card-header" style="padding: 16px 20px 12px; margin-bottom: 0;">
+            <div>
+              <h3 class="section-title">Recent Monthly Records</h3>
+              <p id="dash-recent-subtitle" class="muted">Most recent saved records</p>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" data-dash-goto="ledgers">Open Seller Khata</button>
+          </div>
+          <div class="table-responsive">
+            <table class="ledger-table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Seller / Party</th>
+                  <th>Type</th>
+                  <th class="text-right">Copies</th>
+                  <th class="text-right">Net Amount</th>
+                  <th class="text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="dash-recent-tbody">
+                <tr class="empty-row"><td colspan="6">Loading recent records...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="dash-shortcuts">
+          <span class="dash-shortcuts-label">Quick Actions:</span>
+          <button type="button" id="btn-dash-add-seller" class="btn btn-secondary btn-sm">+ Add New Seller</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-dash-goto="orders">+ Create Purchase Order</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-dash-goto="account">View Accounts &amp; Statements</button>
+        </div>
+      </section>
+
       <!-- ==================== VIEW 1: MONTHLY RECORD BUILDER ==================== -->
-      <section id="view-builder" class="view active" aria-labelledby="builder-heading">
+      <section id="view-builder" class="view hidden" aria-labelledby="builder-heading">
         <div id="editing-banner" class="editing-banner hidden">
           <div>
             <strong>Editing Saved Record #<span id="editing-record-id"></span></strong>
@@ -1178,6 +1315,6 @@
   <!-- Toast Container -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="/app.js?v=20261127q"></script>
+  <script src="/app.js?v=20261129a"></script>
 </body>
 </html>

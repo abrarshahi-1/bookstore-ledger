@@ -8,10 +8,14 @@ const URDU_REGEX = /[پٹچڈڑژکگںہھےی]/;
 const state = {
   user: null,
   needsAdminSetup: false,
-  activeView: 'builder',
+  activeView: 'dashboard',
   sellers: [],
   books: [],
   publishers: [],
+  dashboard: {
+    period: '',
+    records: [],
+  },
   builder: {
     editingId: null,
     rows: [],
@@ -204,6 +208,8 @@ function resetClientDataState() {
   if (sortEl) sortEl.value = '';
   state.catalog.sortBy = '';
   state.catalog.sortDir = 'asc';
+  state.dashboard.period = '';
+  state.dashboard.records = [];
   document.getElementById('btn-print-catalog').classList.add('hidden');
   document.getElementById('catalog-order-banner').classList.add('hidden');
   document.getElementById('order-invoice-no').value = '';
@@ -250,11 +256,13 @@ function applyRoleUI() {
     : user.seller_name || user.display_name || user.username;
 
   // Tabs visibility
+  const dashboardTab = document.querySelector('.tab-btn[data-view="dashboard"]');
   const builderTab = document.querySelector('.tab-btn[data-view="builder"]');
   const catalogTab = document.querySelector('.tab-btn[data-view="catalog"]');
   const ledgersTab = document.querySelector('.tab-btn[data-view="ledgers"]');
   const ordersTab = document.querySelector('.tab-btn[data-view="orders"]');
   const accountTab = document.querySelector('.tab-btn[data-view="account"]');
+  if (dashboardTab) dashboardTab.classList.toggle('hidden', !isAdmin);
   builderTab.classList.toggle('hidden', !isAdmin);
   catalogTab.classList.remove('hidden');
   ledgersTab.textContent = isAdmin ? 'Seller Khata' : 'My Ledgers';
@@ -365,8 +373,8 @@ function switchView(viewName, updateHash = true) {
   const isSeller = state.user?.role === 'seller';
   const valid = isSeller
     ? ['account', 'catalog', 'ledgers', 'orders', 'manual']
-    : ['builder', 'catalog', 'ledgers', 'orders', 'account', 'manual'];
-  const fallback = isSeller ? 'account' : 'builder';
+    : ['dashboard', 'builder', 'catalog', 'ledgers', 'orders', 'account', 'manual'];
+  const fallback = isSeller ? 'account' : 'dashboard';
   const target = valid.includes(viewName) ? viewName : fallback;
   state.activeView = target;
 
@@ -384,13 +392,16 @@ function switchView(viewName, updateHash = true) {
   });
 
   if (updateHash) {
-    const hashPath = target === 'builder' ? '#/' : `#/${target}`;
+    const hashPath =
+      target === 'dashboard' ? '#/' : target === 'builder' ? '#/record-builder' : `#/${target}`;
     if (window.location.hash !== hashPath) {
       history.replaceState(null, '', hashPath);
     }
   }
 
-  if (target === 'catalog') {
+  if (target === 'dashboard') {
+    loadDashboard();
+  } else if (target === 'catalog') {
     renderCatalogTable();
   } else if (target === 'ledgers') {
     loadLedgers();
@@ -405,12 +416,15 @@ function switchView(viewName, updateHash = true) {
 function resolveInitialView() {
   const hash = window.location.hash.replace(/^#\/?/, '').trim();
   const path = window.location.pathname.replace(/^\/+/, '').trim();
+  if (hash === 'record-builder' || path === 'record-builder' || hash === 'builder' || path === 'builder') {
+    return 'builder';
+  }
   if (hash === 'catalog' || path === 'catalog') return 'catalog';
   if (hash === 'ledgers' || path === 'ledgers') return 'ledgers';
   if (hash === 'orders' || path === 'orders') return 'orders';
   if (hash === 'account' || path === 'account') return 'account';
   if (hash === 'manual' || path === 'manual') return 'manual';
-  return 'builder';
+  return 'dashboard';
 }
 
 // -------------------- Data Loading --------------------
@@ -710,6 +724,272 @@ function renderManageSellersModal() {
       `;
     })
     .join('');
+}
+
+// -------------------- View 0: Executive Dashboard --------------------
+function populateDashboardPeriodFilter() {
+  const select = document.getElementById('dash-period-filter');
+  if (!select) return;
+  const currentMonth = currentMonthLabel();
+  const seen = new Map();
+  seen.set(currentMonth.toLowerCase(), currentMonth);
+  for (const r of state.dashboard.records || []) {
+    const lbl = String(r.month_label || '').trim();
+    if (lbl && !seen.has(lbl.toLowerCase())) {
+      seen.set(lbl.toLowerCase(), lbl);
+    }
+  }
+  const prev = state.dashboard.period || currentMonth;
+  const options = Array.from(seen.values())
+    .map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`)
+    .join('');
+  select.innerHTML = `${options}<option value="__ALL__">All Time</option>`;
+
+  if (prev === '__ALL__') {
+    select.value = '__ALL__';
+  } else {
+    const match = Array.from(seen.values()).find((m) => m.toLowerCase() === prev.toLowerCase());
+    select.value = match || currentMonth;
+  }
+  state.dashboard.period = select.value;
+}
+
+async function loadDashboard() {
+  if (state.user?.role !== 'admin') return;
+  try {
+    const [recordsRes, ordersRes] = await Promise.all([
+      apiFetch('/api/records'),
+      apiFetch('/api/orders'),
+      state.sellers.length ? Promise.resolve() : loadSellers(),
+      state.books.length ? Promise.resolve() : loadBooks(),
+    ]);
+    state.dashboard.records = recordsRes.records || [];
+    state.orders.list = ordersRes.orders || [];
+    populateDashboardPeriodFilter();
+    renderDashboard();
+  } catch (err) {
+    showToast(err.message || 'Failed to load dashboard.', 'error');
+  }
+}
+
+function renderDashboard() {
+  const period = state.dashboard.period || currentMonthLabel();
+  const isAllTime = period === '__ALL__';
+  const allRecords = state.dashboard.records || [];
+  const periodRecords = isAllTime
+    ? allRecords
+    : allRecords.filter(
+        (r) => String(r.month_label || '').trim().toLowerCase() === period.toLowerCase()
+      );
+
+  // 1. KPI: Net Khata Balance
+  let receivable = 0;
+  let payable = 0;
+  for (const s of state.sellers || []) {
+    const bal = Number(s.balance_due || 0);
+    const credit = Number(s.unused_credits || 0);
+    if (bal > 0) receivable += bal;
+    if (bal < 0) payable += Math.abs(bal);
+    if (credit > 0) payable += credit;
+  }
+  const netKhata = receivable - payable;
+  const khataMainEl = document.getElementById('dash-kpi-khata-main');
+  khataMainEl.textContent = formatRs(netKhata);
+  khataMainEl.className = `dash-kpi-value ${netKhata >= 0 ? 'dash-text-emerald' : 'dash-text-rose'}`;
+  document.getElementById('dash-kpi-khata-sub').innerHTML = `
+    <span>Receivable: <strong class="dash-text-emerald">${formatRs(receivable)}</strong></span>
+    <span>Payable: <strong class="dash-text-rose">${formatRs(payable)}</strong></span>
+  `;
+
+  // 2. KPI: Monthly Sales & Purchases
+  let salesVal = 0;
+  let purchasesVal = 0;
+  let totalCopies = 0;
+  for (const r of periodRecords) {
+    const val = Number(r.grand_total || 0);
+    totalCopies += Number(r.total_copies || 0);
+    if (String(r.record_type || '').trim().toLowerCase() === 'sale') {
+      salesVal += val;
+    } else {
+      purchasesVal += val;
+    }
+  }
+  document.getElementById('dash-kpi-monthly-main').textContent = formatRs(salesVal + purchasesVal);
+  document.getElementById('dash-kpi-monthly-sub').innerHTML = `
+    <span>Sales: <strong>${formatRs(salesVal)}</strong></span>
+    <span>Purchases: <strong>${formatRs(purchasesVal)}</strong></span>
+    <span>${totalCopies.toLocaleString('en-PK')} copies</span>
+  `;
+
+  // 3. KPI: Open Purchase Orders
+  const openOrders = (state.orders.list || []).filter(
+    (o) => o.status === 'Pending' || o.invoice_status === 'Partial'
+  );
+  const openOrdersVal = openOrders.reduce(
+    (sum, o) => sum + (o.status === 'Approved' ? Number(o.balance_due || 0) : Number(o.grand_total || 0)),
+    0
+  );
+  document.getElementById('dash-kpi-orders-main').textContent = String(openOrders.length);
+  document.getElementById('dash-kpi-orders-sub').innerHTML = `
+    <span>Pending / Partial value: <strong>${formatRs(openOrdersVal)}</strong></span>
+  `;
+
+  // 4. KPI: Master Book Catalog
+  const totalBooks = (state.books || []).length;
+  const lowStockBooks = (state.books || []).filter((b) => Number(b.stock || 0) < 5);
+  document.getElementById('dash-kpi-catalog-main').textContent = totalBooks.toLocaleString('en-PK');
+  document.getElementById('dash-kpi-catalog-sub').innerHTML = `
+    <span>Active titles</span>
+    <span class="dash-text-amber"><strong>${lowStockBooks.length}</strong> low stock (&lt; 5)</span>
+  `;
+
+  // Middle Left: Top 5 Seller & Party Balances
+  const topSellersEl = document.getElementById('dash-top-sellers');
+  const sortedSellers = [...(state.sellers || [])].sort(
+    (a, b) =>
+      Number(b.balance_due || 0) - Number(a.balance_due || 0) ||
+      Number(b.unused_credits || 0) - Number(a.unused_credits || 0) ||
+      String(a.name || '').localeCompare(String(b.name || ''))
+  );
+  const topSellers = sortedSellers.slice(0, 5);
+  if (!topSellers.length) {
+    topSellersEl.innerHTML = '<p class="muted">No sellers found yet.</p>';
+  } else {
+    topSellersEl.innerHTML = topSellers
+      .map((s) => {
+        const bal = Number(s.balance_due || 0);
+        const credit = Number(s.unused_credits || 0);
+        const badgeHtml = s.over_credit_limit
+          ? '<span class="badge badge-overdue">Over Limit</span>'
+          : bal > 0
+            ? '<span class="badge badge-due">Due</span>'
+            : credit > 0
+              ? '<span class="badge badge-sale">Credit</span>'
+              : '<span class="badge">Settled</span>';
+        const amountStr = bal > 0 ? formatRs(bal) : credit > 0 ? `-${formatRs(credit)}` : 'Rs 0';
+        const amountCls = bal > 0 ? 'dash-text-rose' : credit > 0 ? 'dash-text-emerald' : '';
+        return `
+          <div class="dash-row-item">
+            <div class="dash-row-main">
+              <div class="dash-row-title">
+                <span>${escapeHtml(s.name)}</span>
+                ${s.urdu_name ? `<span class="font-urdu muted" dir="rtl">${escapeHtml(s.urdu_name)}</span>` : ''}
+                ${badgeHtml}
+              </div>
+              <div class="dash-row-sub">${escapeHtml(s.city || 'No city')} • Balance: <strong class="num ${amountCls}">${amountStr}</strong></div>
+            </div>
+            <div class="dash-row-actions">
+              <button type="button" class="btn btn-ghost btn-sm" data-dash-view-ledger="${s.id}">View Ledger</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-dash-settle-seller="${s.id}">Settle / Record</button>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  // Middle Right Top: Up to 4 Pending / Partial Purchase Orders
+  const openOrdersEl = document.getElementById('dash-open-orders');
+  const topOrders = openOrders.slice(0, 4);
+  if (!topOrders.length) {
+    openOrdersEl.innerHTML = '<p class="muted">No open or pending purchase orders.</p>';
+  } else {
+    openOrdersEl.innerHTML = topOrders
+      .map((o) => {
+        const statusLabel = o.invoice_status === 'Partial' ? 'Partial' : 'Pending';
+        const statusCls = statusLabel === 'Partial' ? 'badge-due' : 'badge-period';
+        return `
+          <div class="dash-row-item is-clickable" data-dash-open-order="${o.id}" role="button" tabindex="0">
+            <div class="dash-row-main">
+              <div class="dash-row-title">
+                <span>#${escapeHtml(o.invoice_no)}</span>
+                <span class="badge ${statusCls}">${statusLabel}</span>
+              </div>
+              <div class="dash-row-sub">${escapeHtml(o.seller_name)} • ${escapeHtml(o.order_date)}</div>
+            </div>
+            <div class="dash-row-right">
+              <strong class="num">${formatRs(o.grand_total)}</strong>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  // Middle Right Bottom: Up to 4 Low Stock Books
+  const lowStockEl = document.getElementById('dash-low-stock');
+  const lowestBooks = [...(state.books || [])]
+    .sort((a, b) => Number(a.stock || 0) - Number(b.stock || 0))
+    .slice(0, 4);
+  if (!lowestBooks.length) {
+    lowStockEl.innerHTML = '<p class="muted">No books in catalog yet.</p>';
+  } else {
+    lowStockEl.innerHTML = lowestBooks
+      .map((b) => {
+        const titleFmt = getTextFormatting(b.title, b.language);
+        const stockNum = Number(b.stock || 0);
+        const stockCls =
+          stockNum > 0 ? 'badge-stock-ok' : stockNum < 0 ? 'badge-stock-low' : 'badge-stock-zero';
+        const canOrder = isIbnAlArabiBook(b);
+        return `
+          <div class="dash-row-item">
+            <div class="dash-row-main">
+              <div class="dash-row-title">
+                <span dir="${titleFmt.dir}" class="${titleFmt.cls}">${escapeHtml(b.title)}</span>
+              </div>
+              <div class="dash-row-sub">${escapeHtml(b.publisher || 'No publisher')} • ${formatRs(b.retail_price)}</div>
+            </div>
+            <div class="dash-row-right">
+              <span class="badge ${stockCls}">Stock: ${stockNum}</span>
+              ${
+                canOrder
+                  ? `<button type="button" class="btn btn-secondary btn-sm" data-dash-order-book="${b.id}">+ Order</button>`
+                  : `<button type="button" class="btn btn-ghost btn-sm" data-dash-goto="catalog">Catalog</button>`
+              }
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  // Bottom Row: 5 Most Recent Monthly Records
+  const recentSub = document.getElementById('dash-recent-subtitle');
+  if (recentSub) {
+    recentSub.textContent = isAllTime
+      ? 'Most recent saved records across all periods'
+      : `Most recent saved records for ${period}`;
+  }
+  const recentTbody = document.getElementById('dash-recent-tbody');
+  const recentRows = periodRecords.slice(0, 5);
+  if (!recentRows.length) {
+    recentTbody.innerHTML = `<tr class="empty-row"><td colspan="6">No monthly records found for ${escapeHtml(isAllTime ? 'any period' : period)}.</td></tr>`;
+  } else {
+    recentTbody.innerHTML = recentRows
+      .map((r) => {
+        const displayType = formatRecordTypeForRole(r.record_type);
+        const isSale = displayType === 'Sale';
+        return `
+          <tr>
+            <td class="num">${escapeHtml(r.record_date)}</td>
+            <td>
+              <strong>${escapeHtml(r.seller_name)}</strong>
+              ${r.seller_urdu_name ? `<div class="muted font-urdu" dir="rtl" style="font-size:12px; line-height:1.6;">${escapeHtml(r.seller_urdu_name)}</div>` : ''}
+            </td>
+            <td><span class="badge ${isSale ? 'badge-sale' : 'badge-purchase'}">${escapeHtml(displayType)}</span></td>
+            <td class="num-cell">${Number(r.total_copies || 0).toLocaleString('en-PK')}</td>
+            <td class="num-cell"><strong>${formatRs(r.grand_total)}</strong></td>
+            <td class="text-right">
+              <div class="row-actions">
+                <button type="button" class="btn btn-ghost btn-sm" data-dash-print-record="${r.id}">Print A4</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-dash-csv-record="${r.id}">Export CSV</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      })
+      .join('');
+  }
 }
 
 // -------------------- View 1: Monthly Record Builder --------------------
@@ -3892,6 +4172,79 @@ function bindEvents() {
   document.getElementById('view-manual')?.addEventListener('click', (e) => {
     const gotoBtn = e.target.closest('[data-manual-goto]');
     if (gotoBtn) switchView(gotoBtn.dataset.manualGoto);
+  });
+
+  // Executive Dashboard actions
+  document.getElementById('dash-period-filter')?.addEventListener('change', (e) => {
+    state.dashboard.period = e.target.value;
+    renderDashboard();
+  });
+  document.getElementById('btn-dash-new-record')?.addEventListener('click', () => {
+    switchView('builder');
+  });
+  document.getElementById('btn-dash-add-seller')?.addEventListener('click', () => {
+    openSellerModal();
+  });
+  document.getElementById('view-dashboard')?.addEventListener('click', async (e) => {
+    const gotoBtn = e.target.closest('[data-dash-goto]');
+    if (gotoBtn) {
+      switchView(gotoBtn.dataset.dashGoto);
+      return;
+    }
+
+    const ledgerBtn = e.target.closest('[data-dash-view-ledger]');
+    if (ledgerBtn) {
+      const sellerId = ledgerBtn.dataset.dashViewLedger;
+      document.getElementById('ledger-seller-filter').value = sellerId;
+      switchView('ledgers');
+      return;
+    }
+
+    const settleBtn = e.target.closest('[data-dash-settle-seller]');
+    if (settleBtn) {
+      const sellerId = settleBtn.dataset.dashSettleSeller;
+      switchView('builder');
+      document.getElementById('builder-seller').value = sellerId;
+      updateSellerMetaHint();
+      return;
+    }
+
+    const openOrderEl = e.target.closest('[data-dash-open-order]');
+    if (openOrderEl) {
+      openOrderDetailModal(Number(openOrderEl.dataset.dashOpenOrder));
+      return;
+    }
+
+    const orderBookBtn = e.target.closest('[data-dash-order-book]');
+    if (orderBookBtn) {
+      const book = state.books.find((b) => b.id === Number(orderBookBtn.dataset.dashOrderBook));
+      if (book) {
+        addBookToPurchaseOrder(book);
+        switchView('orders');
+      }
+      return;
+    }
+
+    const printRecBtn = e.target.closest('[data-dash-print-record]');
+    if (printRecBtn) {
+      try {
+        const detail = await apiFetch(`/api/records?id=${printRecBtn.dataset.dashPrintRecord}`);
+        printInvoice(buildInvoiceDataFromDetail(detail));
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+      return;
+    }
+
+    const csvRecBtn = e.target.closest('[data-dash-csv-record]');
+    if (csvRecBtn) {
+      try {
+        const detail = await apiFetch(`/api/records?id=${csvRecBtn.dataset.dashCsvRecord}`);
+        exportRecordCsv(buildInvoiceDataFromDetail(detail));
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
   });
 
   document.getElementById('btn-logout').addEventListener('click', () => {
