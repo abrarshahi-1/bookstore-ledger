@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@400;500;600;700&family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261129b" />
+  <link rel="stylesheet" href="/styles.css?v=20261130a" />
 </head>
 <body>
   <!-- ==================== AUTHENTICATION SCREEN ==================== -->
@@ -743,11 +743,18 @@
                 </div>
                 <button type="button" id="btn-edit-panel-seller" class="btn btn-secondary btn-sm hidden">Edit Credit Limit</button>
                 <button type="button" id="btn-open-payment-modal" class="btn btn-secondary btn-sm hidden">+ Record Payment</button>
-                <button type="button" id="btn-hero-print-statement" class="btn btn-secondary btn-sm">Print Statement</button>
+                <button type="button" id="btn-hero-print-statement" class="btn btn-secondary btn-sm">Print A4 Statement</button>
                 <button type="button" id="btn-panel-new-po" class="btn btn-primary btn-sm">+ New Purchase Order</button>
               </div>
             </div>
           </div>
+
+          <!-- Credit Restriction / API Error Banners -->
+          <div id="panel-error-banner" class="panel-alert-banner panel-alert-error hidden" role="alert">
+            <div id="panel-error-message">Unable to load Seller Dashboard data.</div>
+            <button type="button" id="btn-panel-retry" class="btn btn-secondary btn-sm">Retry</button>
+          </div>
+          <div id="panel-po-blocked-banner" class="panel-alert-banner panel-alert-warning hidden" role="status"></div>
 
           <!-- Top Row: 5-Card Financial Summary + Credit Utilization Bar -->
           <div class="finance-kpi-grid" id="panel-overview-kpis"></div>
@@ -812,8 +819,14 @@
                 <select id="panel-tx-month-filter" class="control control-narrow" aria-label="Filter by month or period">
                   <option value="">All Time</option>
                 </select>
-                <input type="date" id="stmt-from-date" class="control control-narrow" title="From Date" aria-label="From Date" />
-                <input type="date" id="stmt-to-date" class="control control-narrow" title="To Date" aria-label="To Date" />
+                <label class="stmt-date-field" for="stmt-from-date">
+                  <span>Start Date</span>
+                  <input type="date" id="stmt-from-date" class="control control-narrow" title="Start Date (mm/dd/yyyy)" aria-label="Start Date" />
+                </label>
+                <label class="stmt-date-field" for="stmt-to-date">
+                  <span>End Date</span>
+                  <input type="date" id="stmt-to-date" class="control control-narrow" title="End Date (mm/dd/yyyy)" aria-label="End Date" />
+                </label>
                 <button type="button" id="btn-apply-stmt-dates" class="btn btn-secondary btn-sm">Apply Dates</button>
                 <button type="button" id="btn-stmt-all-time" class="btn btn-ghost btn-sm">Reset</button>
               </div>
@@ -1269,12 +1282,31 @@
     </div>
   </div>
 
+  <!-- ==================== MODAL: PAYMENT / CREDIT ENTRY PREVIEW ==================== -->
+  <div id="payment-preview-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="payment-preview-title">
+    <div class="modal">
+      <div class="modal-header">
+        <div>
+          <h3 id="payment-preview-title">Payment Receipt</h3>
+          <p id="payment-preview-subtitle" class="muted"></p>
+        </div>
+        <button type="button" class="icon-btn" data-close-modal="payment-preview-modal" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body" id="payment-preview-body"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" data-close-modal="payment-preview-modal">Close</button>
+        <button type="button" id="btn-modal-print-payment" class="btn btn-primary">Print A4 Receipt</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== PRINT-ONLY A4 INVOICE CONTAINER ==================== -->
   <section id="print-invoice" class="print-invoice" aria-hidden="true"></section>
 
   <!-- Toast Container -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="/app.js?v=20261129b"></script>
+  <script src="/seller-dashboard-data.js?v=20261130a"></script>
+  <script src="/app.js?v=20261130a"></script>
 </body>
 </html>

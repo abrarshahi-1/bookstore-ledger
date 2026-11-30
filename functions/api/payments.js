@@ -8,10 +8,49 @@ export async function onRequestGet({ request, env }) {
     await ensureSellerFinanceSchema(env.DB);
 
     const url = new URL(request.url);
+    const idParam = url.searchParams.get('id');
+
+    if (idParam !== null) {
+      const id = Number(idParam);
+      if (!Number.isInteger(id) || id <= 0) {
+        return json({ error: 'Valid payment ID is required.' }, 400);
+      }
+      const payment = await env.DB.prepare(
+        `SELECT
+           p.id, p.seller_id, p.order_id, p.receipt_no, p.payment_date, p.amount,
+           p.payment_method, p.notes, p.created_at,
+           s.name AS seller_name, s.urdu_name AS seller_urdu_name, s.city AS seller_city,
+           po.invoice_no AS order_invoice_no
+         FROM seller_payments p
+         JOIN sellers s ON s.id = p.seller_id
+         LEFT JOIN purchase_orders po ON po.id = p.order_id
+         WHERE p.id = ?`
+      )
+        .bind(id)
+        .first();
+
+      if (!payment) {
+        return json({ error: 'Payment record not found.' }, 404);
+      }
+      if (
+        auth.user.role === 'seller' &&
+        Number(payment.seller_id) !== Number(auth.user.seller_id)
+      ) {
+        return json({ error: 'Access denied. You can only view your own payment records.' }, 403);
+      }
+      return json({ payment });
+    }
+
     const clauses = [];
     const params = [];
 
     if (auth.user.role === 'seller') {
+      if (url.searchParams.has('seller_id')) {
+        const paramId = Number(url.searchParams.get('seller_id'));
+        if (paramId !== Number(auth.user.seller_id)) {
+          return json({ error: 'Access denied. You can only view your own payments.' }, 403);
+        }
+      }
       clauses.push('p.seller_id = ?');
       params.push(Number(auth.user.seller_id));
     } else {

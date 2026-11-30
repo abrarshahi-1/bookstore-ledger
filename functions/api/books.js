@@ -139,6 +139,14 @@ export async function onRequestGet({ request, env }) {
       const totalKhataCopies = rows.reduce((sum, r) => sum + (Number(r.copies) || 0), 0);
       const totalKhataValue = rows.reduce((sum, r) => sum + (Number(r.line_total) || 0), 0);
 
+      if (
+        isSeller &&
+        String(book.publisher || '').trim().toLowerCase() !== 'ibn al-arabi foundation' &&
+        rows.length === 0
+      ) {
+        return json({ error: 'Access denied.' }, 403);
+      }
+
       return json({
         book,
         entries: rows,

@@ -120,6 +120,12 @@ export async function onRequestGet({ request, env }) {
     const params = [];
 
     if (auth.user.role === 'seller') {
+      if (url.searchParams.has('seller_id')) {
+        const paramId = Number(url.searchParams.get('seller_id'));
+        if (paramId !== Number(auth.user.seller_id)) {
+          return json({ error: 'Access denied. You can only view your own purchase orders.' }, 403);
+        }
+      }
       clauses.push('po.seller_id = ?');
       params.push(Number(auth.user.seller_id));
     } else {
@@ -191,6 +197,15 @@ export async function onRequestPost({ request, env }) {
     ]);
 
     const body = await request.json();
+    if (
+      auth.user.role === 'seller' &&
+      body.seller_id !== undefined &&
+      body.seller_id !== null &&
+      body.seller_id !== '' &&
+      Number(body.seller_id) !== Number(auth.user.seller_id)
+    ) {
+      return json({ error: 'Access denied. Cannot submit orders for another seller.' }, 403);
+    }
     const sellerId =
       auth.user.role === 'seller' ? Number(auth.user.seller_id) : Number(body.seller_id);
     const invoiceNo = String(body.invoice_no || '').trim();

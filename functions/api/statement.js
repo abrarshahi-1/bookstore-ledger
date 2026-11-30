@@ -8,6 +8,13 @@ export async function onRequestGet({ request, env }) {
     await ensureSellerFinanceSchema(env.DB);
 
     const url = new URL(request.url);
+    if (auth.user.role === 'seller' && url.searchParams.has('seller_id')) {
+      const requestedId = Number(url.searchParams.get('seller_id'));
+      if (requestedId !== Number(auth.user.seller_id)) {
+        return json({ error: 'Access denied. You can only view your own financial statement.' }, 403);
+      }
+    }
+
     const sellerId =
       auth.user.role === 'seller'
         ? Number(auth.user.seller_id)

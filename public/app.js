@@ -61,7 +61,10 @@ function escapeHtml(str) {
 
 function formatRs(amount) {
   const num = Math.round(Number(amount) || 0);
-  return `Rs ${num.toLocaleString('en-PK')}`;
+  if (num < 0) {
+    return `-Rs ${Math.abs(num).toLocaleString('en-US')}`;
+  }
+  return `Rs ${num.toLocaleString('en-US')}`;
 }
 
 function normalizeStoredRecordType(rawType) {
@@ -261,23 +264,38 @@ function applyRoleUI() {
     ? user.display_name || user.username
     : user.seller_name || user.display_name || user.username;
 
-  // Tabs visibility
+  // Tabs visibility & role-scoped ordering
+  const coreNav = document.querySelector('.tabs-core');
+  const ledgerNav = document.querySelector('.tabs-ledger');
   const dashboardTab = document.querySelector('.tab-btn[data-view="dashboard"]');
   const builderTab = document.querySelector('.tab-btn[data-view="builder"]');
   const catalogTab = document.querySelector('.tab-btn[data-view="catalog"]');
   const ledgersTab = document.querySelector('.tab-btn[data-view="ledgers"]');
   const ordersTab = document.querySelector('.tab-btn[data-view="orders"]');
   const accountTab = document.querySelector('.tab-btn[data-view="account"]');
+  const manualTab = document.querySelector('.tab-btn[data-view="manual"]');
   if (dashboardTab) dashboardTab.classList.toggle('hidden', !isAdmin);
   builderTab.classList.toggle('hidden', !isAdmin);
   catalogTab.classList.remove('hidden');
   ledgersTab.textContent = isAdmin ? 'Seller Khata' : 'My Ledgers';
   ordersTab.classList.remove('hidden');
-  accountTab.textContent = isAdmin ? 'Accounts & Statements' : 'Account & Statement';
+  accountTab.textContent = isAdmin ? 'Accounts & Statements' : 'Seller Dashboard';
   accountTab.classList.remove('hidden');
 
-  // Catalog view controls (read-only + order for sellers)
+  if (!isAdmin && coreNav && accountTab) {
+    coreNav.insertBefore(accountTab, catalogTab);
+  } else if (isAdmin && ledgerNav && accountTab && manualTab) {
+    ledgerNav.insertBefore(accountTab, manualTab);
+  }
+
+  // Catalog view controls (read-only + order for sellers; no global catalog management)
+  catalogTab.textContent = isAdmin ? 'Master Book Catalog' : 'Book Catalog';
   document.getElementById('catalog-admin-actions').classList.toggle('hidden', !isAdmin);
+  document.getElementById('catalog-publisher-filter').classList.toggle('hidden', !isAdmin);
+  const catalogHeading = document.getElementById('catalog-heading');
+  if (catalogHeading) {
+    catalogHeading.textContent = isAdmin ? 'Master Book Catalog' : 'Ibn al-Arabi Foundation Catalog';
+  }
   const actionsCol = document.getElementById('catalog-actions-col');
   actionsCol.classList.remove('hidden');
   actionsCol.textContent = isAdmin ? 'Actions' : 'Order';
@@ -435,7 +453,9 @@ function resolveInitialView() {
     }
     return 'account';
   }
-  if (hash === 'account' || path === 'account') return 'account';
+  if (hash === 'account' || path === 'account' || hash === 'seller-dashboard' || path === 'seller-dashboard') {
+    return 'account';
+  }
   if (hash === 'manual' || path === 'manual') return 'manual';
   return 'dashboard';
 }
@@ -2769,20 +2789,110 @@ function renderCustomersDirectory() {
     .join('');
 }
 
+function renderSellerDashboardSkeleton() {
+  document.getElementById('panel-overview-kpis').innerHTML = Array.from({ length: 5 })
+    .map(
+      () => `
+      <div class="kpi-card">
+        <span class="skeleton-block" style="width: 65%; height: 11px; margin-bottom: 10px;"></span>
+        <span class="skeleton-block" style="width: 80%; height: 22px;"></span>
+      </div>`
+    )
+    .join('');
+
+  const utilEl = document.getElementById('panel-credit-utilization');
+  if (utilEl) {
+    utilEl.innerHTML = `
+      <div class="credit-util-top">
+        <span class="skeleton-block" style="width: 220px; height: 14px;"></span>
+        <span class="skeleton-block" style="width: 150px; height: 14px;"></span>
+      </div>
+      <span class="skeleton-block" style="width: 100%; height: 10px; border-radius: 999px;"></span>
+    `;
+  }
+
+  document.getElementById('panel-overview-details').innerHTML = Array.from({ length: 6 })
+    .map(
+      () => `
+      <dt><span class="skeleton-block" style="width: 80px; height: 12px;"></span></dt>
+      <dd><span class="skeleton-block" style="width: 130px; height: 12px;"></span></dd>`
+    )
+    .join('');
+
+  const listSkeleton = Array.from({ length: 3 })
+    .map(
+      () => `
+      <div class="dash-row-item">
+        <div class="dash-row-main">
+          <span class="skeleton-block" style="width: 70%; height: 14px; margin-bottom: 6px;"></span>
+          <span class="skeleton-block" style="width: 45%; height: 11px;"></span>
+        </div>
+        <span class="skeleton-block" style="width: 68px; height: 15px;"></span>
+      </div>`
+    )
+    .join('');
+
+  const poEl = document.getElementById('panel-po-summary');
+  if (poEl) poEl.innerHTML = listSkeleton;
+  const booksEl = document.getElementById('panel-top-books');
+  if (booksEl) booksEl.innerHTML = listSkeleton;
+
+  const tbody = document.getElementById('panel-unified-tbody');
+  if (tbody) {
+    tbody.innerHTML = Array.from({ length: 4 })
+      .map(
+        () => `
+        <tr>
+          <td><span class="skeleton-block" style="width: 78px; height: 13px;"></span></td>
+          <td><span class="skeleton-block" style="width: 190px; height: 13px;"></span></td>
+          <td><span class="skeleton-block" style="width: 84px; height: 18px; border-radius: 999px;"></span></td>
+          <td class="num-cell"><span class="skeleton-block" style="width: 36px; height: 13px; margin-left: auto;"></span></td>
+          <td class="num-cell"><span class="skeleton-block" style="width: 72px; height: 13px; margin-left: auto;"></span></td>
+          <td class="num-cell"><span class="skeleton-block" style="width: 72px; height: 13px; margin-left: auto;"></span></td>
+          <td class="num-cell"><span class="skeleton-block" style="width: 84px; height: 13px; margin-left: auto;"></span></td>
+          <td class="text-right"><span class="skeleton-block" style="width: 62px; height: 24px; margin-left: auto;"></span></td>
+        </tr>`
+      )
+      .join('');
+  }
+}
+
 async function loadSellerPanel(sellerId) {
-  if (!sellerId) return;
-  state.account.selectedSellerId = Number(sellerId);
+  const isAdmin = state.user?.role === 'admin';
+  const resolvedId = isAdmin ? Number(sellerId) : Number(state.user?.seller_id || sellerId);
+  if (isAdmin && !resolvedId && !window.KITAB_USE_MOCK_SELLER) return;
+  if (resolvedId) state.account.selectedSellerId = resolvedId;
 
   const from = document.getElementById('stmt-from-date').value;
   const to = document.getElementById('stmt-to-date').value;
-  const params = new URLSearchParams({ seller_id: String(sellerId) });
-  if (from) params.set('from', from);
-  if (to) params.set('to', to);
+  const errBanner = document.getElementById('panel-error-banner');
+  const errMsg = document.getElementById('panel-error-message');
+  const blockedBanner = document.getElementById('panel-po-blocked-banner');
+
+  if (errBanner) errBanner.classList.add('hidden');
+  if (blockedBanner) blockedBanner.classList.add('hidden');
+  document.getElementById('btn-edit-panel-seller').classList.toggle('hidden', !isAdmin);
+  document.getElementById('btn-open-payment-modal').classList.toggle('hidden', !isAdmin);
+  document.getElementById('seller-financial-panel').classList.remove('hidden');
+
+  renderSellerDashboardSkeleton();
 
   try {
-    const data = await apiFetch(`/api/statement?${params.toString()}`);
+    const data = window.KitabSellerData
+      ? await window.KitabSellerData.fetchDashboard({
+          sellerId: resolvedId,
+          from,
+          to,
+          isAdmin,
+          apiFetch,
+        })
+      : await apiFetch(
+          isAdmin
+            ? `/api/statement?${new URLSearchParams({ seller_id: String(resolvedId), ...(from ? { from } : {}), ...(to ? { to } : {}) }).toString()}`
+            : `/api/seller/dashboard?${new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}) }).toString()}`
+        );
+
     state.account.data = data;
-    const isAdmin = state.user?.role === 'admin';
     const { seller, summary } = data;
 
     const baseName = seller.name || 'Seller Account';
@@ -2801,7 +2911,7 @@ async function loadSellerPanel(sellerId) {
 
     const creditBadge = document.getElementById('panel-credit-badge');
     if (summary.over_credit_limit) {
-      creditBadge.textContent = `Balance exceeds Rs ${Number(summary.credit_limit || 50000).toLocaleString('en-PK')} limit`;
+      creditBadge.textContent = `Balance exceeds Rs ${Number(summary.credit_limit || 50000).toLocaleString('en-US')} limit`;
       creditBadge.className = 'badge badge-overdue';
       creditBadge.classList.remove('hidden');
     } else if (summary.unused_credits > 0) {
@@ -2812,9 +2922,6 @@ async function loadSellerPanel(sellerId) {
       creditBadge.classList.add('hidden');
     }
 
-    document.getElementById('btn-edit-panel-seller').classList.toggle('hidden', !isAdmin);
-    document.getElementById('btn-open-payment-modal').classList.toggle('hidden', !isAdmin);
-
     const newPoBtn = document.getElementById('btn-panel-new-po');
     const isPoBlocked = Boolean(!isAdmin && summary.over_credit_limit && summary.enforce_credit_limit);
     newPoBtn.disabled = isPoBlocked;
@@ -2822,13 +2929,37 @@ async function loadSellerPanel(sellerId) {
       ? `Purchase orders blocked: balance exceeds ${formatRs(summary.credit_limit)} credit limit`
       : '';
 
+    if (blockedBanner) {
+      if (summary.over_credit_limit && summary.enforce_credit_limit) {
+        const excess = Math.max(0, Number(summary.all_time_balance_due || 0) - Number(summary.credit_limit || 0));
+        blockedBanner.className = 'panel-alert-banner panel-alert-warning is-blocked';
+        blockedBanner.innerHTML = `<div><strong>Purchase Orders Restricted:</strong> Balance Due (${formatRs(summary.all_time_balance_due)}) exceeds the ${formatRs(summary.credit_limit)} credit limit by ${formatRs(excess)}. New purchase orders are blocked until outstanding dues are cleared.</div>`;
+        blockedBanner.classList.remove('hidden');
+      } else if (summary.over_credit_limit) {
+        const excess = Math.max(0, Number(summary.all_time_balance_due || 0) - Number(summary.credit_limit || 0));
+        blockedBanner.className = 'panel-alert-banner panel-alert-warning';
+        blockedBanner.innerHTML = `<div><strong>Credit Limit Warning:</strong> Balance Due (${formatRs(summary.all_time_balance_due)}) exceeds your ${formatRs(summary.credit_limit)} credit limit by ${formatRs(excess)}.</div>`;
+        blockedBanner.classList.remove('hidden');
+      } else {
+        blockedBanner.classList.add('hidden');
+      }
+    }
+
     renderAccountOverview(data);
     populateSellerMonthFilter(data);
     renderUnifiedStatement(data);
 
-    document.getElementById('seller-financial-panel').classList.remove('hidden');
     if (isAdmin) renderCustomersDirectory();
   } catch (err) {
+    state.account.data = null;
+    if (errBanner && errMsg) {
+      errMsg.innerHTML = `<strong>Failed to load Seller Dashboard:</strong> ${escapeHtml(err.message || 'Network or server error.')}`;
+      errBanner.classList.remove('hidden');
+    }
+    const tbody = document.getElementById('panel-unified-tbody');
+    if (tbody) {
+      tbody.innerHTML = `<tr class="empty-row"><td colspan="8">Unable to load statement rows. Click <strong>Retry</strong> above.</td></tr>`;
+    }
     showToast(err.message, 'error');
   }
 }
@@ -3170,7 +3301,7 @@ function getUnifiedRowDisplayMeta(row) {
       subText: row.details || 'Payment received',
       badgeLabel: 'Payment',
       badgeCls: 'badge-stock-ok',
-      rowAttr: '',
+      rowAttr: `data-stmt-open-payment="${row.ref_id}"`,
     };
   }
   return {
@@ -3194,14 +3325,31 @@ function renderUnifiedStatement(data) {
   const rows = getFilteredStatementRows(data);
 
   if (!rows.length) {
-    tbody.innerHTML = '<tr class="empty-row"><td colspan="8">No transactions match the selected filters.</td></tr>';
+    const filterLabels = {
+      all: 'transactions',
+      ledgers: 'Monthly Ledgers',
+      orders: 'Purchase Orders',
+      payments: 'Payments & Credits',
+    };
+    const label = filterLabels[state.account.txFilter || 'all'] || 'transactions';
+    const hasActiveFilter = Boolean(
+      (state.account.txFilter && state.account.txFilter !== 'all') ||
+        state.account.txMonth ||
+        document.getElementById('stmt-from-date')?.value ||
+        document.getElementById('stmt-to-date')?.value
+    );
+    tbody.innerHTML = `<tr class="empty-row"><td colspan="8">No ${escapeHtml(label)} found for the selected period.${
+      hasActiveFilter
+        ? ' <button type="button" class="btn btn-ghost btn-sm" data-stmt-inline-reset="1" style="margin-left:8px;">Reset Filters</button>'
+        : ''
+    }</td></tr>`;
     return;
   }
 
   tbody.innerHTML = rows
     .map((r) => {
       const meta = getUnifiedRowDisplayMeta(r);
-      const copiesText = Number(r.copies) > 0 ? Number(r.copies).toLocaleString('en-PK') : '—';
+      const copiesText = Number(r.copies) > 0 ? Number(r.copies).toLocaleString('en-US') : '—';
       const debitText = Number(r.debit) > 0 ? formatRs(r.debit) : '—';
       const creditText = Number(r.credit) > 0 ? formatRs(r.credit) : '—';
       const bal = Number(r.balance || 0);
@@ -3211,9 +3359,12 @@ function renderUnifiedStatement(data) {
       if (r.ref_kind === 'record') {
         actionHtml = `<button type="button" class="btn btn-secondary btn-sm" data-stmt-open-record="${r.ref_id}">Preview</button>`;
       } else if (r.ref_kind === 'order') {
-        actionHtml = `<button type="button" class="btn btn-secondary btn-sm" data-stmt-open-order="${r.ref_id}">View PO</button>`;
-      } else if (r.ref_kind === 'payment' && isAdmin) {
-        actionHtml = `<button type="button" class="btn btn-danger-outline btn-sm" data-delete-payment="${r.ref_id}">Delete</button>`;
+        actionHtml = `<button type="button" class="btn btn-secondary btn-sm" data-stmt-open-order="${r.ref_id}">Preview</button>`;
+      } else if (r.ref_kind === 'payment') {
+        actionHtml = `<div class="row-actions">
+          <button type="button" class="btn btn-secondary btn-sm" data-stmt-open-payment="${r.ref_id}">Preview</button>
+          ${isAdmin ? `<button type="button" class="btn btn-danger-outline btn-sm" data-delete-payment="${r.ref_id}">Delete</button>` : ''}
+        </div>`;
       }
 
       return `
@@ -3297,9 +3448,12 @@ function exportStatementCsv() {
   URL.revokeObjectURL(url);
 }
 
-function buildStatementInnerHtml(data) {
+function prepareStatementPrintDom(data) {
+  const container = document.getElementById('print-invoice');
+  if (!container || !data) return false;
+
   const { seller, summary } = data;
-  const statement_rows = getFilteredStatementRows(data).filter((r) => !r.is_pending_po);
+  const statementRows = getFilteredStatementRows(data).filter((r) => !r.is_pending_po);
   const rangeLabel = state.account.txMonth
     ? state.account.txMonth
     : summary.from_date && summary.to_date
@@ -3310,69 +3464,106 @@ function buildStatementInnerHtml(data) {
           ? `Up to ${summary.to_date}`
           : 'All Time';
 
-  const rowsHtml = statement_rows
+  let totalCopies = 0;
+  let totalDebits = 0;
+  let totalCredits = 0;
+
+  const rowsHtml = statementRows
     .map((r) => {
       const meta = getUnifiedRowDisplayMeta(r);
-      const copiesText = Number(r.copies) > 0 ? Number(r.copies).toLocaleString('en-PK') : '—';
-      const debitText = Number(r.debit) > 0 ? formatRs(r.debit) : '';
-      const creditText = Number(r.credit) > 0 ? formatRs(r.credit) : '';
+      if (r.ref_kind !== 'opening') {
+        totalCopies += Number(r.copies || 0);
+        totalDebits += Number(r.debit || 0);
+        totalCredits += Number(r.credit || 0);
+      }
+      const copiesText = Number(r.copies) > 0 ? Number(r.copies).toLocaleString('en-US') : '—';
+      const debitText = Number(r.debit) > 0 ? formatRs(r.debit) : '—';
+      const creditText = Number(r.credit) > 0 ? formatRs(r.credit) : '—';
       return `
         <tr>
-          <td class="num">${escapeHtml(r.date || '—')}</td>
-          <td><strong>${escapeHtml(meta.refTitle)}</strong></td>
-          <td>${escapeHtml(r.details || meta.badgeLabel || '')}</td>
-          <td class="num-cell">${copiesText}</td>
-          <td class="num-cell">${debitText}</td>
-          <td class="num-cell">${creditText}</td>
-          <td class="num-cell"><strong>${formatRs(r.balance)}</strong></td>
+          <td>${escapeHtml(r.date || '—')}</td>
+          <td>
+            <strong>${escapeHtml(meta.refTitle)}</strong>
+            ${r.details ? `<div style="font-size:8.5pt; color:#444;">${escapeHtml(r.details)}</div>` : ''}
+          </td>
+          <td>${escapeHtml(meta.badgeLabel)}</td>
+          <td class="num">${copiesText}</td>
+          <td class="num">${debitText}</td>
+          <td class="num">${creditText}</td>
+          <td class="num"><strong>${formatRs(r.balance)}</strong></td>
         </tr>
       `;
     })
     .join('');
 
-  return `
-    <div class="stmt-top">
+  const closingBalance = statementRows.length
+    ? Number(statementRows[statementRows.length - 1].balance || 0)
+    : Number(summary.balance_due || 0);
+
+  container.innerHTML = `
+    <div class="inv-header">
       <div>
-        <div class="muted" style="font-size:12px; text-transform:uppercase; letter-spacing:0.04em;">To</div>
-        <h3 style="margin:4px 0 4px;">${escapeHtml(seller.name)}</h3>
-        ${seller.urdu_name ? `<div class="font-urdu" dir="rtl" style="font-size:15px;">${escapeHtml(seller.urdu_name)}</div>` : ''}
-        ${seller.address ? `<div>${escapeHtml(seller.address)}</div>` : ''}
-        ${seller.city ? `<div>${escapeHtml(seller.city)}</div>` : ''}
-        ${seller.phone ? `<div class="num">${escapeHtml(seller.phone)}</div>` : ''}
-        ${seller.email ? `<div>${escapeHtml(seller.email)}</div>` : ''}
-      </div>
-      <div class="stmt-title-block">
-        <h2 class="stmt-title">Statement of Accounts</h2>
-        <div class="muted" style="margin-top:4px; font-size:13px;">${escapeHtml(rangeLabel)}</div>
-        <div class="stmt-summary-box">
-          <div class="stmt-summary-head">Account Summary</div>
-          <div class="stmt-summary-row"><span>Opening Balance</span><span>${formatRs(summary.opening_balance)}</span></div>
-          <div class="stmt-summary-row"><span>Invoiced Amount</span><span>${formatRs(summary.invoiced_amount)}</span></div>
-          <div class="stmt-summary-row"><span>Amount Received / Credits</span><span>${formatRs(summary.amount_received)}</span></div>
-          <div class="stmt-summary-row stmt-balance-row"><span>Balance Due</span><span>${formatRs(summary.balance_due)}</span></div>
+        <h1 class="inv-seller-en">${escapeHtml(seller.name || 'Seller Account')}</h1>
+        ${seller.urdu_name ? `<p class="inv-seller-ur" dir="rtl">${escapeHtml(seller.urdu_name)}</p>` : ''}
+        <div style="font-size:10pt; margin-top:4px;">
+          ${[seller.address, seller.city, seller.phone, seller.email].filter(Boolean).map(escapeHtml).join(' • ')}
         </div>
+      </div>
+      <div class="inv-meta">
+        <div class="inv-type-badge">STATEMENT OF ACCOUNTS</div>
+        <div><strong>Kitab Khata</strong> — Ibn al-Arabi Foundation</div>
+        <div>Period: <strong>${escapeHtml(rangeLabel)}</strong></div>
+        <div>Printed: ${escapeHtml(todayISO())}</div>
       </div>
     </div>
 
-    <div class="table-responsive">
-      <table class="ledger-table">
-        <thead>
-          <tr>
-            <th style="width:95px;">Date</th>
-            <th style="width:165px;">Reference / Title</th>
-            <th>Details</th>
-            <th style="width:65px;" class="text-right">Copies</th>
-            <th style="width:110px;" class="text-right">Debit</th>
-            <th style="width:110px;" class="text-right">Credit</th>
-            <th style="width:120px;" class="text-right">Balance</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${rowsHtml || '<tr class="empty-row"><td colspan="7">No transactions in this range.</td></tr>'}
-        </tbody>
-      </table>
+    <div class="stmt-print-top">
+      <div style="font-size:9.5pt; line-height:1.6;">
+        <div><strong>Default Discount:</strong> ${Number(seller.default_discount || 0)}%</div>
+        <div><strong>Credit Limit:</strong> ${formatRs(summary.credit_limit)}</div>
+        ${summary.unused_credits > 0 ? `<div><strong>Unused Credits:</strong> ${formatRs(summary.unused_credits)}</div>` : ''}
+      </div>
+      <div class="stmt-print-summary">
+        <div class="stmt-print-summary-head">Account Summary</div>
+        <div class="stmt-print-summary-row"><span>Opening Balance</span><span>${formatRs(summary.opening_balance)}</span></div>
+        <div class="stmt-print-summary-row"><span>Invoiced Amount</span><span>${formatRs(summary.invoiced_amount)}</span></div>
+        <div class="stmt-print-summary-row"><span>Payments &amp; Credits</span><span>${formatRs(summary.amount_received)}</span></div>
+        <div class="stmt-print-summary-row is-total"><span>Balance Due</span><span>${formatRs(summary.balance_due)}</span></div>
+      </div>
+    </div>
+
+    <table class="inv-table">
+      <thead>
+        <tr>
+          <th style="width: 82px;">Date</th>
+          <th>Reference / Title</th>
+          <th style="width: 96px;">Type</th>
+          <th class="num" style="width: 56px;">Copies</th>
+          <th class="num" style="width: 92px;">Debit (Rs)</th>
+          <th class="num" style="width: 92px;">Credit (Rs)</th>
+          <th class="num" style="width: 105px;">Running Balance (Rs)</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rowsHtml || '<tr><td colspan="7" class="center">No transactions in this period.</td></tr>'}
+      </tbody>
+      <tfoot>
+        <tr class="inv-total-row">
+          <td colspan="3" class="num">Period Totals &amp; Closing Balance</td>
+          <td class="num">${totalCopies.toLocaleString('en-US')}</td>
+          <td class="num">${formatRs(totalDebits)}</td>
+          <td class="num">${formatRs(totalCredits)}</td>
+          <td class="num">${formatRs(closingBalance)}</td>
+        </tr>
+      </tfoot>
+    </table>
+
+    <div class="inv-signatures">
+      <div class="inv-sig-box">Seller Signature</div>
+      <div class="inv-sig-box">Authorized Signature — Kitab Khata</div>
     </div>
   `;
+  return true;
 }
 
 function printStatement() {
@@ -3380,56 +3571,87 @@ function printStatement() {
     showToast('Load a seller statement first.', 'error');
     return;
   }
-  const { seller } = state.account.data;
-  const docTitle = `Kitab Khata Statement - ${seller.name}`;
-  const html = `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8" />
-<title>${escapeHtml(docTitle)}</title>
-<style>
-  @page { size: A4; margin: 14mm; }
-  body { font-family: Arial, Helvetica, sans-serif; color: #111827; margin: 0; font-size: 12px; }
-  .print-head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #111827; padding-bottom: 10px; margin-bottom: 16px; }
-  .brand { font-size: 18px; font-weight: 700; }
-  .muted { color: #6b7280; }
-  .stmt-top { display: flex; justify-content: space-between; gap: 20px; margin-bottom: 18px; }
-  .stmt-title-block { text-align: right; }
-  .stmt-title { margin: 0; font-size: 18px; border-bottom: 2px solid #111827; padding-bottom: 3px; }
-  .stmt-summary-box { margin-top: 10px; border: 1px solid #9ca3af; min-width: 260px; }
-  .stmt-summary-head { background: #f3f4f6; padding: 6px 10px; font-weight: 700; border-bottom: 1px solid #d1d5db; text-align: left; }
-  .stmt-summary-row { display: flex; justify-content: space-between; padding: 5px 10px; border-bottom: 1px solid #e5e7eb; }
-  .stmt-balance-row { font-weight: 700; background: #fef3c7; border-bottom: none; }
-  table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-  th, td { border: 1px solid #d1d5db; padding: 6px 8px; text-align: left; }
-  th { background: #1f2937; color: #ffffff; font-size: 11px; text-transform: uppercase; }
-  .text-right, .num-cell { text-align: right; }
-</style>
-</head>
-<body>
-  <div class="print-head">
-    <div>
-      <div class="brand">Kitab Khata — Ibn al-Arabi Foundation</div>
-      <div class="muted">Seller Financial Statement</div>
-    </div>
-    <div class="muted">Printed: ${escapeHtml(todayISO())}</div>
-  </div>
-  ${buildStatementInnerHtml(state.account.data)}
-</body>
-</html>`;
-
-  const w = window.open('', '_blank', 'width=960,height=780');
-  if (!w) {
-    showToast('Popup blocked. Please allow popups to print.', 'error');
-    return;
+  if (prepareStatementPrintDom(state.account.data)) {
+    window.print();
   }
-  w.document.open();
-  w.document.write(html);
-  w.document.close();
-  setTimeout(() => {
-    w.focus();
-    w.print();
-  }, 250);
+}
+
+let activePreviewPayment = null;
+
+async function openPaymentPreviewModal(paymentId) {
+  try {
+    const res = window.KitabSellerData
+      ? await window.KitabSellerData.fetchPaymentDetail(paymentId, apiFetch)
+      : await apiFetch(`/api/payments?id=${encodeURIComponent(paymentId)}`);
+    const payment = res.payment;
+    if (!payment) throw new Error('Payment details not found.');
+    activePreviewPayment = payment;
+
+    const receiptLabel = payment.receipt_no ? `Receipt #${payment.receipt_no}` : `Payment #${payment.id}`;
+    document.getElementById('payment-preview-title').textContent = receiptLabel;
+    document.getElementById('payment-preview-subtitle').textContent =
+      `${payment.seller_name || ''} • ${payment.payment_date || ''}`;
+
+    document.getElementById('payment-preview-body').innerHTML = `
+      <dl class="detail-list" style="margin-bottom: 14px;">
+        <dt>Reference</dt><dd><strong>${escapeHtml(receiptLabel)}</strong></dd>
+        <dt>Seller</dt><dd>${escapeHtml(payment.seller_name || '—')}</dd>
+        <dt>Payment Date</dt><dd class="num">${escapeHtml(payment.payment_date || '—')}</dd>
+        <dt>Method</dt><dd>${escapeHtml(payment.payment_method || 'Cash')}</dd>
+        <dt>Applied Invoice</dt><dd>${escapeHtml(payment.order_invoice_no || 'General Account (On Account)')}</dd>
+        <dt>Notes</dt><dd>${escapeHtml(payment.notes || '—')}</dd>
+        <dt>Amount Credited</dt><dd class="num"><strong style="font-size: 16px; color: #059669;">${formatRs(payment.amount)}</strong></dd>
+      </dl>
+    `;
+
+    document.getElementById('payment-preview-modal').classList.remove('hidden');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+function printPaymentReceipt(payment) {
+  if (!payment) return;
+  const container = document.getElementById('print-invoice');
+  const receiptLabel = payment.receipt_no ? `Receipt #${payment.receipt_no}` : `Payment #${payment.id}`;
+  container.innerHTML = `
+    <div class="inv-header">
+      <div>
+        <h1 class="inv-seller-en">${escapeHtml(payment.seller_name || 'Seller Account')}</h1>
+        ${payment.seller_urdu_name ? `<p class="inv-seller-ur" dir="rtl">${escapeHtml(payment.seller_urdu_name)}</p>` : ''}
+      </div>
+      <div class="inv-meta">
+        <div class="inv-type-badge">PAYMENT RECEIPT</div>
+        <div><strong>${escapeHtml(receiptLabel)}</strong></div>
+        <div>Date: ${escapeHtml(payment.payment_date || '—')}</div>
+      </div>
+    </div>
+    <table class="inv-table">
+      <thead>
+        <tr>
+          <th>Receipt / Reference</th>
+          <th>Payment Method</th>
+          <th>Applied Invoice</th>
+          <th>Notes</th>
+          <th class="num">Amount Credited (Rs)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>${escapeHtml(receiptLabel)}</strong></td>
+          <td>${escapeHtml(payment.payment_method || 'Cash')}</td>
+          <td>${escapeHtml(payment.order_invoice_no || 'General Account')}</td>
+          <td>${escapeHtml(payment.notes || '—')}</td>
+          <td class="num"><strong>${formatRs(payment.amount)}</strong></td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="inv-signatures">
+      <div class="inv-sig-box">Depositor Signature</div>
+      <div class="inv-sig-box">Received By — Kitab Khata</div>
+    </div>
+  `;
+  window.print();
 }
 
 async function openPaymentModal(sellerId, preselectOrderId = '') {
@@ -4256,7 +4478,24 @@ function bindEvents() {
     state.account.txMonth = e.target.value || '';
     renderUnifiedStatement(state.account.data);
   });
+  document.getElementById('btn-panel-retry')?.addEventListener('click', () => {
+    loadSellerPanel(state.account.selectedSellerId);
+  });
+  document.getElementById('btn-modal-print-payment')?.addEventListener('click', () => {
+    printPaymentReceipt(activePreviewPayment);
+  });
+  window.addEventListener('beforeprint', () => {
+    const anyModalOpen = document.querySelector('.modal-backdrop:not(.hidden)');
+    if (state.activeView === 'account' && !anyModalOpen && state.account.data) {
+      prepareStatementPrintDom(state.account.data);
+    }
+  });
   document.getElementById('panel-unified-tbody').addEventListener('click', async (e) => {
+    const inlineResetBtn = e.target.closest('[data-stmt-inline-reset]');
+    if (inlineResetBtn) {
+      document.getElementById('btn-stmt-all-time').click();
+      return;
+    }
     const delPayBtn = e.target.closest('[data-delete-payment]');
     if (delPayBtn) {
       e.stopPropagation();
@@ -4269,6 +4508,11 @@ function bindEvents() {
       } catch (err) {
         showToast(err.message, 'error');
       }
+      return;
+    }
+    const payEl = e.target.closest('[data-stmt-open-payment]');
+    if (payEl) {
+      openPaymentPreviewModal(Number(payEl.dataset.stmtOpenPayment));
       return;
     }
     const recEl = e.target.closest('[data-stmt-open-record]');

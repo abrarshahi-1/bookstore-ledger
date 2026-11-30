@@ -54,6 +54,13 @@ export async function onRequestGet({ request, env }) {
     await ensureSellerFinanceSchema(env.DB);
 
     if (auth.user.role === 'seller') {
+      const url = new URL(request.url);
+      if (url.searchParams.has('id') || url.searchParams.has('seller_id')) {
+        const paramId = Number(url.searchParams.get('id') ?? url.searchParams.get('seller_id'));
+        if (paramId !== Number(auth.user.seller_id)) {
+          return json({ error: 'Access denied. You can only access your own seller profile.' }, 403);
+        }
+      }
       const [{ results }, finMap] = await Promise.all([
         env.DB.prepare(
           `SELECT id, name, urdu_name, city, default_discount, phone,

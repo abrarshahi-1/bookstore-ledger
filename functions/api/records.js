@@ -103,6 +103,9 @@ export async function onRequestGet({ request, env }) {
     const params = [];
 
     if (auth.user.role === 'seller') {
+      if (sellerIdParam !== null && sellerIdParam !== '' && Number(sellerIdParam) !== Number(auth.user.seller_id)) {
+        return json({ error: 'Access denied. You can only view your own records.' }, 403);
+      }
       clauses.push('r.seller_id = ?');
       params.push(Number(auth.user.seller_id));
     } else if (sellerIdParam && Number(sellerIdParam) > 0) {
