@@ -1969,6 +1969,143 @@ body {
   }
 }
 
+/* ==================== UNIFIED SELLER DASHBOARD ==================== */
+.credit-util-card {
+  padding: 14px 18px;
+}
+
+.credit-util-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+
+.credit-util-label {
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.credit-util-track {
+  width: 100%;
+  height: 10px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.credit-util-fill {
+  height: 100%;
+  background: #059669;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+.credit-util-fill.is-warn {
+  background: var(--primary);
+}
+
+.credit-util-fill.is-over {
+  background: #e11d48;
+}
+
+.seller-intel-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.unified-stmt-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 20px 12px;
+}
+
+.unified-stmt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.unified-stmt-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 0 20px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.pill-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.filter-pill {
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.filter-pill:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.filter-pill.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-ink);
+}
+
+.unified-stmt-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 1060px) {
+  .seller-intel-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .unified-stmt-header,
+  .unified-stmt-controls {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .unified-stmt-filters {
+    width: 100%;
+  }
+  .unified-stmt-filters .control,
+  .unified-stmt-filters .btn {
+    width: 100%;
+  }
+}
+
 @media (max-width: 960px) {
   .topbar-inner {
     padding: 10px 14px;

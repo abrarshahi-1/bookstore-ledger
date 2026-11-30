@@ -43,7 +43,8 @@ const state = {
   },
   account: {
     selectedSellerId: null,
-    subTab: 'overview',
+    txFilter: 'all',
+    txMonth: '',
     data: null,
   },
 };
@@ -195,7 +196,6 @@ function resetClientDataState() {
   state.orders.acMatches = [];
   state.orders.acIndex = -1;
   state.account.selectedSellerId = null;
-  state.account.subTab = 'overview';
   state.account.data = null;
   document.getElementById('editing-banner').classList.add('hidden');
   document.getElementById('ledger-seller-filter').value = '';
@@ -219,10 +219,16 @@ function resetClientDataState() {
   document.getElementById('orders-status-filter').value = '';
   document.getElementById('orders-tbody').innerHTML = '';
   document.getElementById('customers-directory-tbody').innerHTML = '';
-  document.getElementById('panel-invoices-tbody').innerHTML = '';
-  document.getElementById('panel-payments-tbody').innerHTML = '';
-  document.getElementById('panel-khata-tbody').innerHTML = '';
-  document.getElementById('statement-paper').innerHTML = '';
+  const unifiedTbody = document.getElementById('panel-unified-tbody');
+  if (unifiedTbody) unifiedTbody.innerHTML = '';
+  const poSumEl = document.getElementById('panel-po-summary');
+  if (poSumEl) poSumEl.innerHTML = '';
+  const topBooksEl = document.getElementById('panel-top-books');
+  if (topBooksEl) topBooksEl.innerHTML = '';
+  const utilEl = document.getElementById('panel-credit-utilization');
+  if (utilEl) utilEl.innerHTML = '';
+  state.account.txFilter = 'all';
+  state.account.txMonth = '';
   document.getElementById('seller-financial-panel').classList.add('hidden');
   document.getElementById('admin-customers-card').classList.add('hidden');
   document.getElementById('stmt-from-date').value = '';
@@ -422,6 +428,13 @@ function resolveInitialView() {
   if (hash === 'catalog' || path === 'catalog') return 'catalog';
   if (hash === 'ledgers' || path === 'ledgers') return 'ledgers';
   if (hash === 'orders' || path === 'orders') return 'orders';
+  const accMatch = /^account\/(\d+)$/.exec(hash);
+  if (accMatch) {
+    if (state.user?.role === 'admin') {
+      state.account.selectedSellerId = Number(accMatch[1]);
+    }
+    return 'account';
+  }
   if (hash === 'account' || path === 'account') return 'account';
   if (hash === 'manual' || path === 'manual') return 'manual';
   return 'dashboard';
@@ -879,6 +892,7 @@ function renderDashboard() {
               <div class="dash-row-sub">${escapeHtml(s.city || 'No city')} • Balance: <strong class="num ${amountCls}">${amountStr}</strong></div>
             </div>
             <div class="dash-row-actions">
+              <button type="button" class="btn btn-ghost btn-sm" data-dash-open-account="${s.id}">Seller Account</button>
               <button type="button" class="btn btn-ghost btn-sm" data-dash-view-ledger="${s.id}">View Ledger</button>
               <button type="button" class="btn btn-secondary btn-sm" data-dash-settle-seller="${s.id}">Settle / Record</button>
             </div>
@@ -2043,6 +2057,7 @@ function renderSellerSummaries() {
             <div class="summary-card-badges">
               ${period.text ? `<span class="badge badge-period" title="${escapeHtml(period.title)}">${escapeHtml(period.text)}</span>` : ''}
               ${s.seller_city ? `<span class="badge">${escapeHtml(s.seller_city)}</span>` : ''}
+              ${state.user?.role === 'admin' ? `<button type="button" class="btn btn-ghost btn-sm" data-summary-open-account="${s.seller_id}" style="padding:2px 8px; font-size:11.5px;">Account</button>` : ''}
             </div>
           </div>
           <div class="summary-metrics">
@@ -2770,7 +2785,10 @@ async function loadSellerPanel(sellerId) {
     const isAdmin = state.user?.role === 'admin';
     const { seller, summary } = data;
 
-    document.getElementById('panel-seller-name').textContent = seller.name || 'Seller Account';
+    const baseName = seller.name || 'Seller Account';
+    document.getElementById('panel-seller-name').textContent = seller.urdu_name
+      ? `${baseName} —`
+      : baseName;
     document.getElementById('panel-seller-urdu').textContent = seller.urdu_name || '';
 
     const contactParts = [seller.city, seller.phone, seller.email].filter(Boolean);
@@ -2796,37 +2814,62 @@ async function loadSellerPanel(sellerId) {
 
     document.getElementById('btn-edit-panel-seller').classList.toggle('hidden', !isAdmin);
     document.getElementById('btn-open-payment-modal').classList.toggle('hidden', !isAdmin);
-    document.getElementById('btn-tx-record-payment').classList.toggle('hidden', !isAdmin);
-    document.getElementById('panel-pay-actions-col').classList.toggle('hidden', !isAdmin);
+
+    const newPoBtn = document.getElementById('btn-panel-new-po');
+    const isPoBlocked = Boolean(!isAdmin && summary.over_credit_limit && summary.enforce_credit_limit);
+    newPoBtn.disabled = isPoBlocked;
+    newPoBtn.title = isPoBlocked
+      ? `Purchase orders blocked: balance exceeds ${formatRs(summary.credit_limit)} credit limit`
+      : '';
 
     renderAccountOverview(data);
-    renderAccountTransactions(data);
-    renderAccountStatement(data);
+    populateSellerMonthFilter(data);
+    renderUnifiedStatement(data);
 
     document.getElementById('seller-financial-panel').classList.remove('hidden');
-    switchAccountSubTab(state.account.subTab || 'overview');
     if (isAdmin) renderCustomersDirectory();
   } catch (err) {
     showToast(err.message, 'error');
   }
 }
 
-function switchAccountSubTab(tabName) {
-  const valid = ['overview', 'transactions', 'statement'];
-  const target = valid.includes(tabName) ? tabName : 'overview';
-  state.account.subTab = target;
+function formatShortMonthLabel(monthLabel, fallbackDate) {
+  const raw = String(monthLabel || '').trim();
+  const m = /^([A-Za-z]+)\s+(\d{4})$/.exec(raw);
+  if (m) {
+    return `${m[1].slice(0, 3)} ${m[2]}`;
+  }
+  if (raw) return raw;
+  const d = /^(\d{4})-(\d{2})-\d{2}$/.exec(String(fallbackDate || '').trim());
+  if (d) {
+    const dt = new Date(Number(d[1]), Number(d[2]) - 1, 1);
+    return dt.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+  }
+  return '';
+}
 
-  document.querySelectorAll('.subtab-btn[data-account-tab]').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.accountTab === target);
-  });
-  valid.forEach((name) => {
-    const el = document.getElementById(`account-sub-${name}`);
-    if (el) el.classList.toggle('hidden', name !== target);
-  });
+function getRowMonthLabel(row) {
+  if (!row || row.ref_kind === 'opening') return '';
+  const raw = String(row.month_label || '').trim();
+  const m = /^([A-Za-z]+)\s+(\d{4})$/.exec(raw);
+  if (m) {
+    const parsed = new Date(`${m[1]} 1, ${m[2]}`);
+    if (!Number.isNaN(parsed.getTime())) {
+      return parsed.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    }
+    return raw;
+  }
+  if (raw) return raw;
+  const d = /^(\d{4})-(\d{2})-\d{2}$/.exec(String(row.date || '').trim());
+  if (d) {
+    const dt = new Date(Number(d[1]), Number(d[2]) - 1, 1);
+    return dt.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  }
+  return '';
 }
 
 function renderAccountOverview(data) {
-  const { seller, summary, invoices = [], payments = [], khata_records = [] } = data;
+  const { seller, summary, invoices = [], top_books = [] } = data;
 
   document.getElementById('panel-overview-kpis').innerHTML = `
     <div class="kpi-card">
@@ -2851,6 +2894,40 @@ function renderAccountOverview(data) {
     </div>
   `;
 
+  // Credit Utilization Progress Bar
+  const utilEl = document.getElementById('panel-credit-utilization');
+  if (utilEl) {
+    const limit = Math.max(0, Number(summary.credit_limit || 0));
+    const balDue = Number(summary.all_time_balance_due || 0);
+    const used = Math.max(0, balDue);
+    const rawPct = limit > 0 ? Math.round((used / limit) * 100) : used > 0 ? 100 : 0;
+    const barWidth = Math.min(100, Math.max(0, rawPct));
+    const isOver = Boolean(summary.over_credit_limit);
+    const fillCls = isOver ? 'is-over' : rawPct >= 75 ? 'is-warn' : '';
+    const statusText = isOver
+      ? `Exceeds limit by ${formatRs(used - limit)}${summary.enforce_credit_limit ? ' • POs Blocked' : ' • Warning Active'}`
+      : limit > 0
+        ? `${formatRs(Math.max(0, limit - used))} credit available`
+        : 'No credit limit set';
+
+    utilEl.innerHTML = `
+      <div class="credit-util-top">
+        <div>
+          <span class="credit-util-label">Credit Limit Utilization</span>
+          <strong class="num ${isOver ? 'text-danger' : ''}" style="margin-left: 8px;">${rawPct}%</strong>
+          <span class="muted" style="margin-left: 6px;">(${formatRs(used)} of ${formatRs(limit)})</span>
+        </div>
+        <div class="${isOver ? 'text-danger' : 'muted'}" style="font-weight: ${isOver ? '600' : '500'};">
+          ${escapeHtml(statusText)}
+        </div>
+      </div>
+      <div class="credit-util-track" role="progressbar" aria-valuenow="${barWidth}" aria-valuemin="0" aria-valuemax="100">
+        <div class="credit-util-fill ${fillCls}" style="width: ${barWidth}%;"></div>
+      </div>
+    `;
+  }
+
+  // Column 1: Account Details & Terms
   document.getElementById('panel-overview-details').innerHTML = `
     <dt>Seller</dt><dd><strong>${escapeHtml(seller.name)}</strong></dd>
     <dt>City</dt><dd>${escapeHtml(seller.city || '—')}</dd>
@@ -2862,179 +2939,370 @@ function renderAccountOverview(data) {
     <dt>PO Restriction</dt><dd>${summary.enforce_credit_limit ? `Blocked above ${formatRs(summary.credit_limit)}` : 'Warning only (not blocked)'}</dd>
   `;
 
-  const events = [];
-  invoices.forEach((inv) => {
-    events.push({
-      date: inv.order_date || '',
-      title: `Invoice ${inv.invoice_no}`,
-      sub: `${inv.status_detail || inv.status} • ${inv.total_quantity || 0} copies`,
-      amount: formatRs(inv.grand_total),
-      cls: 'text-danger',
-      orderId: inv.id,
+  // Column 2: Purchase Orders Summary (latest 5)
+  const poSummaryEl = document.getElementById('panel-po-summary');
+  if (poSummaryEl) {
+    const latestPos = invoices.slice(0, 5);
+    if (!latestPos.length) {
+      poSummaryEl.innerHTML = '<p class="muted">No purchase orders recorded for this seller yet.</p>';
+    } else {
+      poSummaryEl.innerHTML = latestPos
+        .map((inv) => {
+          let badgeLabel = 'Pending';
+          let badgeCls = 'badge-status-pending';
+          if (inv.status === 'Cancelled') {
+            badgeLabel = 'Cancelled';
+            badgeCls = 'badge-status-cancelled';
+          } else if (
+            inv.status === 'Pending' &&
+            summary.over_credit_limit &&
+            summary.enforce_credit_limit
+          ) {
+            badgeLabel = 'Blocked';
+            badgeCls = 'badge-overdue';
+          } else if (inv.status === 'Approved') {
+            const rem = Number(inv.balance_due ?? inv.grand_total);
+            if (inv.invoice_status === 'Paid' || rem <= 0 || inv.linked_record_id) {
+              badgeLabel = inv.invoice_status === 'Paid' || rem <= 0 ? 'Fulfilled' : 'Approved';
+              badgeCls = 'badge-status-approved';
+            } else {
+              const b = getOrderInvoiceBadge(inv);
+              badgeLabel = b.label || 'Approved';
+              badgeCls = b.cls;
+            }
+          }
+          return `
+            <div class="dash-row-item is-clickable" data-panel-open-order="${inv.id}" role="button" tabindex="0">
+              <div class="dash-row-main">
+                <div class="dash-row-title">
+                  <span class="num">${escapeHtml(inv.invoice_no || `PO #${inv.id}`)}</span>
+                  <span class="badge ${badgeCls}">${escapeHtml(badgeLabel)}</span>
+                </div>
+                <div class="dash-row-sub">${escapeHtml(inv.order_date || '—')} • ${Number(inv.total_quantity || 0).toLocaleString('en-PK')} copies</div>
+              </div>
+              <div class="dash-row-right">
+                <strong class="num">${formatRs(inv.grand_total)}</strong>
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+    }
+  }
+
+  // Column 3: Top Exchanged & Purchased Books (top 5)
+  const topBooksEl = document.getElementById('panel-top-books');
+  if (topBooksEl) {
+    if (!top_books.length) {
+      topBooksEl.innerHTML = '<p class="muted">No book exchange or purchase activity yet.</p>';
+    } else {
+      topBooksEl.innerHTML = top_books
+        .slice(0, 5)
+        .map((b) => {
+          const fmt = getTextFormatting(b.title, b.language);
+          return `
+            <div class="dash-row-item">
+              <div class="dash-row-main">
+                <div class="dash-row-title">
+                  <span class="${fmt.cls}" dir="${fmt.dir}">${escapeHtml(b.title)}</span>
+                </div>
+                <div class="dash-row-sub">${escapeHtml(b.publisher || 'Catalog')} • <strong>${Number(b.total_copies || 0).toLocaleString('en-PK')}</strong> copies</div>
+              </div>
+              <div class="dash-row-right">
+                <strong class="num">${formatRs(b.net_value)}</strong>
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+    }
+  }
+}
+
+function buildUnifiedStatementRows(data) {
+  if (!data) return [];
+  const baseRows = (data.statement_rows || []).map((r) => ({ ...r }));
+  const { invoices = [], summary = {} } = data;
+  const from = String(summary.from_date || '').trim();
+  const to = String(summary.to_date || '').trim();
+
+  // Include Pending POs in the unified view without altering financial running balance
+  const pendingOrders = invoices.filter((inv) => {
+    if (inv.status !== 'Pending') return false;
+    const d = String(inv.order_date || '');
+    if (from && d < from) return false;
+    if (to && d > to) return false;
+    return true;
+  });
+
+  if (!pendingOrders.length) return baseRows;
+
+  const combined = [...baseRows];
+  pendingOrders.forEach((inv) => {
+    const isBlocked = Boolean(summary.over_credit_limit && summary.enforce_credit_limit);
+    let insertIdx = combined.length;
+    for (let i = combined.length - 1; i >= 0; i--) {
+      if (combined[i].ref_kind === 'opening' || String(combined[i].date || '') <= String(inv.order_date || '')) {
+        insertIdx = i + 1;
+        break;
+      }
+    }
+    const prevBal = insertIdx > 0 ? Number(combined[insertIdx - 1].balance || 0) : 0;
+    combined.splice(insertIdx, 0, {
+      date: inv.order_date,
+      ref_kind: 'order',
+      ref_id: inv.id,
+      transaction_type: isBlocked ? 'PO (Blocked)' : 'PO (Pending)',
+      reference_label: `PO #${inv.invoice_no}`,
+      month_label: '',
+      copies: Number(inv.total_quantity || 0),
+      details: `${isBlocked ? 'Blocked by credit limit' : 'Awaiting approval'} — Est. ${formatRs(inv.grand_total)}`,
+      debit: 0,
+      credit: 0,
+      balance: prevBal,
+      is_pending_po: true,
+      is_blocked_po: isBlocked,
     });
   });
-  payments.forEach((p) => {
-    events.push({
-      date: p.payment_date || '',
-      title: `Payment Received${p.receipt_no ? ` (#${p.receipt_no})` : ''}`,
-      sub: `${p.payment_method || 'Cash'}${p.order_invoice_no ? ` for ${p.order_invoice_no}` : ''}`,
-      amount: `-${formatRs(p.amount)}`,
-      cls: '',
-    });
+
+  return combined;
+}
+
+function populateSellerMonthFilter(data) {
+  const select = document.getElementById('panel-tx-month-filter');
+  if (!select) return;
+
+  const rows = buildUnifiedStatementRows(data);
+  const monthMap = new Map();
+  rows.forEach((r) => {
+    if (r.ref_kind === 'opening') return;
+    const label = getRowMonthLabel(r);
+    if (!label) return;
+    const sortKey = String(r.date || '');
+    if (!monthMap.has(label) || sortKey > monthMap.get(label)) {
+      monthMap.set(label, sortKey);
+    }
   });
-  const formatShortMonthLabel = (monthLabel, fallbackDate) => {
-    const raw = String(monthLabel || '').trim();
-    const m = /^([A-Za-z]+)\s+(\d{4})$/.exec(raw);
-    if (m) {
-      return `${m[1].slice(0, 3)} ${m[2]}`;
+
+  const sortedMonths = Array.from(monthMap.entries())
+    .sort((a, b) => b[1].localeCompare(a[1]))
+    .map(([label]) => label);
+
+  if (state.account.txMonth && !sortedMonths.includes(state.account.txMonth)) {
+    state.account.txMonth = '';
+  }
+
+  select.innerHTML =
+    '<option value="">All Time</option>' +
+    sortedMonths
+      .map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`)
+      .join('');
+  select.value = state.account.txMonth || '';
+}
+
+function getFilteredStatementRows(data) {
+  const allRows = buildUnifiedStatementRows(data);
+  const filter = state.account.txFilter || 'all';
+  const month = state.account.txMonth || '';
+
+  return allRows.filter((r) => {
+    if (r.ref_kind === 'opening') {
+      return filter === 'all' && !month;
     }
-    if (raw) return raw;
-    const d = /^(\d{4})-(\d{2})-\d{2}$/.exec(String(fallbackDate || '').trim());
-    if (d) {
-      const dt = new Date(Number(d[1]), Number(d[2]) - 1, 1);
-      return dt.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+    if (month && getRowMonthLabel(r) !== month) {
+      return false;
     }
-    return '';
+    if (filter === 'ledgers') return r.ref_kind === 'record';
+    if (filter === 'orders') return r.ref_kind === 'order';
+    if (filter === 'payments') {
+      return r.ref_kind === 'payment' || (r.ref_kind === 'record' && Number(r.credit) > 0);
+    }
+    return true;
+  });
+}
+
+function getUnifiedRowDisplayMeta(row) {
+  if (row.ref_kind === 'opening') {
+    return {
+      refTitle: 'Opening Balance',
+      subText: row.details || 'Brought forward balance',
+      badgeLabel: 'Opening',
+      badgeCls: '',
+      rowAttr: '',
+    };
+  }
+  if (row.ref_kind === 'order') {
+    const badgeLabel = row.is_blocked_po
+      ? 'PO • Blocked'
+      : row.is_pending_po
+        ? 'PO • Pending'
+        : 'Purchase Order';
+    const badgeCls = row.is_blocked_po
+      ? 'badge-overdue'
+      : row.is_pending_po
+        ? 'badge-status-pending'
+        : 'badge-status-approved';
+    return {
+      refTitle: row.reference_label || `PO #${row.ref_id}`,
+      subText: row.details || '',
+      badgeLabel,
+      badgeCls,
+      rowAttr: `data-stmt-open-order="${row.ref_id}"`,
+    };
+  }
+  if (row.ref_kind === 'record') {
+    const shortM = formatShortMonthLabel(row.month_label, row.date);
+    const refTitle = shortM ? `Khata - ${shortM} #${row.ref_id}` : row.reference_label || `Khata #${row.ref_id}`;
+    const rawType = Number(row.debit) > 0 ? 'Sale' : 'Purchase';
+    const displayType = formatRecordTypeForRole(rawType);
+    const badgeCls = displayType === 'Sale' ? 'badge-sale' : 'badge-purchase';
+    return {
+      refTitle,
+      subText: row.details || '',
+      badgeLabel: `${displayType} Ledger`,
+      badgeCls,
+      rowAttr: `data-stmt-open-record="${row.ref_id}"`,
+    };
+  }
+  if (row.ref_kind === 'payment') {
+    return {
+      refTitle: row.reference_label || `Payment #${row.ref_id}`,
+      subText: row.details || 'Payment received',
+      badgeLabel: 'Payment',
+      badgeCls: 'badge-stock-ok',
+      rowAttr: '',
+    };
+  }
+  return {
+    refTitle: row.reference_label || row.transaction_type || 'Transaction',
+    subText: row.details || '',
+    badgeLabel: row.transaction_type || 'Entry',
+    badgeCls: '',
+    rowAttr: '',
   };
+}
 
-  khata_records.forEach((k) => {
-    const shortMonth = formatShortMonthLabel(k.month_label, k.record_date);
-    events.push({
-      date: k.record_date || '',
-      title: shortMonth ? `Khata - ${shortMonth} #${k.id}` : `Khata #${k.id}`,
-      sub: `${k.month_label || ''} • ${k.total_copies || 0} copies`,
-      amount: formatRs(k.grand_total),
-      cls: '',
-      recordId: k.id,
-    });
-  });
-  events.sort((a, b) => String(b.date).localeCompare(String(a.date)));
-
-  const timelineEl = document.getElementById('panel-activity-timeline');
-  if (!events.length) {
-    timelineEl.innerHTML = '<p class="muted">No financial activity recorded yet.</p>';
+function renderUnifiedStatement(data) {
+  const tbody = document.getElementById('panel-unified-tbody');
+  if (!tbody) return;
+  if (!data) {
+    tbody.innerHTML = '<tr class="empty-row"><td colspan="8">Select a seller to view statement.</td></tr>';
     return;
   }
-  timelineEl.innerHTML = events
-    .slice(0, 12)
-    .map((ev) => {
-      const dataAttr = ev.recordId
-        ? `data-timeline-record="${ev.recordId}"`
-        : ev.orderId
-          ? `data-timeline-order="${ev.orderId}"`
-          : '';
-      const clickable = dataAttr ? ' timeline-clickable" role="button" tabindex="0' : '';
+
+  const isAdmin = state.user?.role === 'admin';
+  const rows = getFilteredStatementRows(data);
+
+  if (!rows.length) {
+    tbody.innerHTML = '<tr class="empty-row"><td colspan="8">No transactions match the selected filters.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = rows
+    .map((r) => {
+      const meta = getUnifiedRowDisplayMeta(r);
+      const copiesText = Number(r.copies) > 0 ? Number(r.copies).toLocaleString('en-PK') : '—';
+      const debitText = Number(r.debit) > 0 ? formatRs(r.debit) : '—';
+      const creditText = Number(r.credit) > 0 ? formatRs(r.credit) : '—';
+      const bal = Number(r.balance || 0);
+      const clickableCls = meta.rowAttr ? 'clickable-row' : '';
+
+      let actionHtml = '<span class="muted">—</span>';
+      if (r.ref_kind === 'record') {
+        actionHtml = `<button type="button" class="btn btn-secondary btn-sm" data-stmt-open-record="${r.ref_id}">Preview</button>`;
+      } else if (r.ref_kind === 'order') {
+        actionHtml = `<button type="button" class="btn btn-secondary btn-sm" data-stmt-open-order="${r.ref_id}">View PO</button>`;
+      } else if (r.ref_kind === 'payment' && isAdmin) {
+        actionHtml = `<button type="button" class="btn btn-danger-outline btn-sm" data-delete-payment="${r.ref_id}">Delete</button>`;
+      }
+
       return `
-      <div class="timeline-item${clickable}" ${dataAttr}>
-        <div>
-          <strong>${escapeHtml(ev.title)}</strong>
-          <div class="muted" style="font-size:12px;">${escapeHtml(ev.date)} • ${escapeHtml(ev.sub)}</div>
-        </div>
-        <strong class="num ${ev.cls}">${escapeHtml(ev.amount)}</strong>
-      </div>
-    `;
+        <tr class="${clickableCls}" ${meta.rowAttr}>
+          <td class="num">${escapeHtml(r.date || '—')}</td>
+          <td>
+            <strong>${escapeHtml(meta.refTitle)}</strong>
+            ${meta.subText ? `<div class="muted" style="font-size: 12px;">${escapeHtml(meta.subText)}</div>` : ''}
+          </td>
+          <td><span class="badge ${meta.badgeCls}">${escapeHtml(meta.badgeLabel)}</span></td>
+          <td class="num-cell">${copiesText}</td>
+          <td class="num-cell">${debitText}</td>
+          <td class="num-cell">${creditText}</td>
+          <td class="num-cell ${bal > 0 ? 'text-danger' : ''}"><strong>${formatRs(bal)}</strong></td>
+          <td class="text-right">${actionHtml}</td>
+        </tr>
+      `;
     })
     .join('');
 }
 
-function renderAccountTransactions(data) {
-  const isAdmin = state.user?.role === 'admin';
-  const { invoices = [], payments = [], khata_records = [] } = data;
-
-  const invTbody = document.getElementById('panel-invoices-tbody');
-  if (!invoices.length) {
-    invTbody.innerHTML = '<tr class="empty-row"><td colspan="8">No purchase order invoices found.</td></tr>';
-  } else {
-    invTbody.innerHTML = invoices
-      .map((inv) => {
-        const badge = getOrderInvoiceBadge(inv);
-        const bal = inv.status === 'Cancelled' ? 0 : Number(inv.balance_due ?? inv.grand_total);
-        return `
-          <tr>
-            <td class="num">${escapeHtml(inv.order_date)}</td>
-            <td><strong>${escapeHtml(inv.invoice_no)}</strong></td>
-            <td class="num">${escapeHtml(inv.due_date || '—')}</td>
-            <td class="num-cell">${Number(inv.total_quantity || 0).toLocaleString('en-PK')}</td>
-            <td class="num-cell"><strong>${formatRs(inv.grand_total)}</strong></td>
-            <td class="num-cell ${bal > 0 ? 'text-danger' : ''}"><strong>${formatRs(bal)}</strong></td>
-            <td><span class="badge ${badge.cls}">${escapeHtml(badge.label)}</span></td>
-            <td class="text-right">
-              <div class="row-actions">
-                <button type="button" class="btn btn-secondary btn-sm" data-view-order="${inv.id}">View</button>
-                ${
-                  isAdmin && inv.status === 'Approved' && bal > 0
-                    ? `<button type="button" class="btn btn-primary btn-sm" data-pay-order="${inv.id}">Pay</button>`
-                    : ''
-                }
-                ${
-                  isAdmin || inv.status !== 'Approved'
-                    ? `<button type="button" class="btn btn-danger-outline btn-sm" data-delete-order="${inv.id}">Delete</button>`
-                    : ''
-                }
-              </div>
-            </td>
-          </tr>
-        `;
-      })
-      .join('');
+function exportStatementCsv() {
+  if (!state.account.data) {
+    showToast('Load a seller statement first.', 'error');
+    return;
+  }
+  const { seller, summary } = state.account.data;
+  const rows = getFilteredStatementRows(state.account.data);
+  if (!rows.length) {
+    showToast('No statement rows to export.', 'error');
+    return;
   }
 
-  const payTbody = document.getElementById('panel-payments-tbody');
-  if (!payments.length) {
-    payTbody.innerHTML = `<tr class="empty-row"><td colspan="${isAdmin ? 7 : 6}">No payments recorded in this period.</td></tr>`;
-  } else {
-    payTbody.innerHTML = payments
-      .map(
-        (p) => `
-        <tr>
-          <td class="num">${escapeHtml(p.payment_date)}</td>
-          <td>${escapeHtml(p.receipt_no || `#${p.id}`)}</td>
-          <td>${escapeHtml(p.order_invoice_no || 'On Account')}</td>
-          <td>${escapeHtml(p.payment_method || 'Cash')}</td>
-          <td>${escapeHtml(p.notes || '—')}</td>
-          <td class="num-cell"><strong>${formatRs(p.amount)}</strong></td>
-          ${
-            isAdmin
-              ? `<td class="text-right"><button type="button" class="btn btn-danger-outline btn-sm" data-delete-payment="${p.id}">Delete</button></td>`
-              : ''
-          }
-        </tr>
-      `
-      )
-      .join('');
-  }
+  const periodDesc = state.account.txMonth || (summary.from_date || summary.to_date ? `${summary.from_date || 'Start'} to ${summary.to_date || 'Present'}` : 'All Time');
+  const lines = [
+    ['Seller', seller.name || '', 'City', seller.city || '', 'Period', periodDesc, 'Balance Due (Rs)', summary.all_time_balance_due],
+    [],
+    ['Date', 'Reference / Title', 'Type', 'Details', 'Copies', 'Debit (Rs)', 'Credit (Rs)', 'Running Balance (Rs)'],
+  ];
 
-  const khataTbody = document.getElementById('panel-khata-tbody');
-  if (!khata_records.length) {
-    khataTbody.innerHTML = '<tr class="empty-row"><td colspan="7">No Seller Khata records found.</td></tr>';
-  } else {
-    khataTbody.innerHTML = khata_records
-      .map((rec) => {
-        const displayType = formatRecordTypeForRole(rec.record_type);
-        const isSaleDisplay = displayType === 'Sale';
-        const typeCls = isSaleDisplay ? 'badge-sale' : 'badge-purchase';
-        return `
-          <tr>
-            <td class="num"><strong>#${rec.id}</strong></td>
-            <td class="num">${escapeHtml(rec.record_date)}</td>
-            <td>${escapeHtml(rec.month_label)}</td>
-            <td><span class="badge ${typeCls}">${escapeHtml(displayType)}</span></td>
-            <td class="num-cell">${Number(rec.total_copies || 0).toLocaleString('en-PK')}</td>
-            <td class="num-cell"><strong>${formatRs(rec.grand_total)}</strong></td>
-            <td class="text-right">
-              <button type="button" class="btn btn-secondary btn-sm" data-view-khata-record="${rec.id}">View</button>
-            </td>
-          </tr>
-        `;
-      })
-      .join('');
-  }
+  let totalCopies = 0;
+  let totalDebit = 0;
+  let totalCredit = 0;
+
+  rows.forEach((r) => {
+    const meta = getUnifiedRowDisplayMeta(r);
+    const copies = Number(r.copies || 0);
+    const debit = Number(r.debit || 0);
+    const credit = Number(r.credit || 0);
+    if (r.ref_kind !== 'opening') {
+      totalCopies += copies;
+      totalDebit += debit;
+      totalCredit += credit;
+    }
+    lines.push([
+      r.date || '',
+      meta.refTitle,
+      meta.badgeLabel,
+      r.details || '',
+      copies || '',
+      debit || '',
+      credit || '',
+      Number(r.balance || 0),
+    ]);
+  });
+
+  const endingBal = rows.length ? Number(rows[rows.length - 1].balance || 0) : Number(summary.balance_due || 0);
+  lines.push(['', 'TOTAL (Excl. Opening)', '', '', totalCopies, totalDebit, totalCredit, endingBal]);
+
+  const csvContent = '\uFEFF' + lines.map((row) => row.map(csvCell).join(',')).join('\r\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const safeSeller = (seller.name || 'seller').replace(/[^a-z0-9]+/gi, '_');
+  const safePeriod = periodDesc.replace(/[^a-z0-9]+/gi, '_');
+  a.href = url;
+  a.download = `${safeSeller}_Statement_${safePeriod}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 }
 
 function buildStatementInnerHtml(data) {
-  const { seller, summary, statement_rows = [] } = data;
-  const rangeLabel =
-    summary.from_date && summary.to_date
+  const { seller, summary } = data;
+  const statement_rows = getFilteredStatementRows(data).filter((r) => !r.is_pending_po);
+  const rangeLabel = state.account.txMonth
+    ? state.account.txMonth
+    : summary.from_date && summary.to_date
       ? `${summary.from_date} to ${summary.to_date}`
       : summary.from_date
         ? `From ${summary.from_date}`
@@ -3044,13 +3312,16 @@ function buildStatementInnerHtml(data) {
 
   const rowsHtml = statement_rows
     .map((r) => {
+      const meta = getUnifiedRowDisplayMeta(r);
+      const copiesText = Number(r.copies) > 0 ? Number(r.copies).toLocaleString('en-PK') : '—';
       const debitText = Number(r.debit) > 0 ? formatRs(r.debit) : '';
       const creditText = Number(r.credit) > 0 ? formatRs(r.credit) : '';
       return `
         <tr>
           <td class="num">${escapeHtml(r.date || '—')}</td>
-          <td><strong>${escapeHtml(r.transaction_type || r.transaction || '')}</strong></td>
-          <td>${escapeHtml(r.details || '')}</td>
+          <td><strong>${escapeHtml(meta.refTitle)}</strong></td>
+          <td>${escapeHtml(r.details || meta.badgeLabel || '')}</td>
+          <td class="num-cell">${copiesText}</td>
           <td class="num-cell">${debitText}</td>
           <td class="num-cell">${creditText}</td>
           <td class="num-cell"><strong>${formatRs(r.balance)}</strong></td>
@@ -3087,26 +3358,21 @@ function buildStatementInnerHtml(data) {
       <table class="ledger-table">
         <thead>
           <tr>
-            <th style="width:105px;">Date</th>
-            <th style="width:160px;">Transactions</th>
+            <th style="width:95px;">Date</th>
+            <th style="width:165px;">Reference / Title</th>
             <th>Details</th>
-            <th style="width:120px;" class="text-right">Amount</th>
-            <th style="width:120px;" class="text-right">Payments</th>
-            <th style="width:125px;" class="text-right">Balance</th>
+            <th style="width:65px;" class="text-right">Copies</th>
+            <th style="width:110px;" class="text-right">Debit</th>
+            <th style="width:110px;" class="text-right">Credit</th>
+            <th style="width:120px;" class="text-right">Balance</th>
           </tr>
         </thead>
         <tbody>
-          ${rowsHtml || '<tr class="empty-row"><td colspan="6">No transactions in this range.</td></tr>'}
+          ${rowsHtml || '<tr class="empty-row"><td colspan="7">No transactions in this range.</td></tr>'}
         </tbody>
       </table>
     </div>
   `;
-}
-
-function renderAccountStatement(data) {
-  const el = document.getElementById('statement-paper');
-  if (!el) return;
-  el.innerHTML = buildStatementInnerHtml(data);
 }
 
 function printStatement() {
@@ -3721,6 +3987,13 @@ function bindEvents() {
   });
 
   document.getElementById('seller-summary-grid').addEventListener('click', (e) => {
+    const openAccBtn = e.target.closest('[data-summary-open-account]');
+    if (openAccBtn) {
+      e.stopPropagation();
+      state.account.selectedSellerId = Number(openAccBtn.dataset.summaryOpenAccount);
+      switchView('account');
+      return;
+    }
     if (state.user?.role === 'seller') return;
     const card = e.target.closest('[data-summary-seller]');
     if (!card) return;
@@ -3944,90 +4217,85 @@ function bindEvents() {
     const seller = state.sellers.find(
       (s) => Number(s.id) === Number(state.account.selectedSellerId)
     );
-    if (seller) openSellerModal(seller);
+    if (seller) {
+      openSellerModal(seller);
+      setTimeout(() => document.getElementById('seller-credit-limit')?.focus(), 50);
+    }
   });
   document.getElementById('btn-open-payment-modal').addEventListener('click', () =>
     openPaymentModal(state.account.selectedSellerId)
   );
-  document.getElementById('btn-tx-record-payment').addEventListener('click', () =>
-    openPaymentModal(state.account.selectedSellerId)
-  );
+  document.getElementById('btn-hero-print-statement').addEventListener('click', printStatement);
   document.getElementById('btn-panel-new-po').addEventListener('click', () => {
     if (state.user?.role === 'admin' && state.account.selectedSellerId) {
       document.getElementById('order-seller').value = String(state.account.selectedSellerId);
     }
     switchView('orders');
   });
-  document.querySelectorAll('.subtab-btn[data-account-tab]').forEach((btn) => {
-    btn.addEventListener('click', () => switchAccountSubTab(btn.dataset.accountTab));
+  document.getElementById('btn-panel-view-all-pos').addEventListener('click', () => {
+    if (state.user?.role === 'admin' && state.account.selectedSellerId) {
+      const filterEl = document.getElementById('orders-seller-filter');
+      if (filterEl) filterEl.value = String(state.account.selectedSellerId);
+    }
+    switchView('orders');
   });
-  document.getElementById('panel-invoices-tbody').addEventListener('click', (e) => {
-    const payBtn = e.target.closest('[data-pay-order]');
-    if (payBtn) {
-      openPaymentModal(state.account.selectedSellerId, Number(payBtn.dataset.payOrder));
+  document.getElementById('panel-po-summary').addEventListener('click', (e) => {
+    const row = e.target.closest('[data-panel-open-order]');
+    if (row) openOrderDetailModal(Number(row.dataset.panelOpenOrder));
+  });
+  document.getElementById('panel-tx-filter-pills').addEventListener('click', (e) => {
+    const pill = e.target.closest('[data-tx-filter]');
+    if (!pill) return;
+    state.account.txFilter = pill.dataset.txFilter || 'all';
+    document.querySelectorAll('#panel-tx-filter-pills .filter-pill').forEach((btn) => {
+      btn.classList.toggle('active', btn === pill);
+    });
+    renderUnifiedStatement(state.account.data);
+  });
+  document.getElementById('panel-tx-month-filter').addEventListener('change', (e) => {
+    state.account.txMonth = e.target.value || '';
+    renderUnifiedStatement(state.account.data);
+  });
+  document.getElementById('panel-unified-tbody').addEventListener('click', async (e) => {
+    const delPayBtn = e.target.closest('[data-delete-payment]');
+    if (delPayBtn) {
+      e.stopPropagation();
+      const id = Number(delPayBtn.dataset.deletePayment);
+      if (!confirm(`Delete Payment #${id}?`)) return;
+      try {
+        await apiFetch(`/api/payments?id=${id}`, { method: 'DELETE' });
+        await Promise.all([loadSellers(), loadOrders(), loadSellerPanel(state.account.selectedSellerId)]);
+        showToast('Payment deleted.', 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
       return;
     }
-    const delBtn = e.target.closest('[data-delete-order]');
-    if (delBtn) {
-      const orderId = Number(delBtn.dataset.deleteOrder);
-      const invObj = state.account.data?.invoices?.find((inv) => Number(inv.id) === orderId);
-      deletePurchaseOrder(orderId, invObj);
-      return;
-    }
-    const viewBtn = e.target.closest('[data-view-order]');
-    if (viewBtn) openOrderDetailModal(Number(viewBtn.dataset.viewOrder));
-  });
-  document.getElementById('panel-payments-tbody').addEventListener('click', async (e) => {
-    const delBtn = e.target.closest('[data-delete-payment]');
-    if (!delBtn) return;
-    const id = Number(delBtn.dataset.deletePayment);
-    if (!confirm(`Delete Payment #${id}?`)) return;
-    try {
-      await apiFetch(`/api/payments?id=${id}`, { method: 'DELETE' });
-      await Promise.all([loadSellers(), loadOrders(), loadSellerPanel(state.account.selectedSellerId)]);
-      showToast('Payment deleted.', 'success');
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
-  });
-  document.getElementById('panel-khata-tbody').addEventListener('click', (e) => {
-    const viewBtn = e.target.closest('[data-view-khata-record]');
-    if (viewBtn) openRecordDetailModal(Number(viewBtn.dataset.viewKhataRecord));
-  });
-  const timelineEl = document.getElementById('panel-activity-timeline');
-  const handleTimelineOpen = (e) => {
-    const recEl = e.target.closest('[data-timeline-record]');
+    const recEl = e.target.closest('[data-stmt-open-record]');
     if (recEl) {
-      openRecordDetailModal(Number(recEl.dataset.timelineRecord));
+      openRecordDetailModal(Number(recEl.dataset.stmtOpenRecord));
       return;
     }
-    const ordEl = e.target.closest('[data-timeline-order]');
+    const ordEl = e.target.closest('[data-stmt-open-order]');
     if (ordEl) {
-      openOrderDetailModal(Number(ordEl.dataset.timelineOrder));
-    }
-  };
-  timelineEl.addEventListener('click', handleTimelineOpen);
-  timelineEl.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      handleTimelineOpen(e);
+      openOrderDetailModal(Number(ordEl.dataset.stmtOpenOrder));
     }
   });
   document.getElementById('btn-stmt-all-time').addEventListener('click', () => {
     document.getElementById('stmt-from-date').value = '';
     document.getElementById('stmt-to-date').value = '';
-    loadSellerPanel(state.account.selectedSellerId);
-  });
-  document.getElementById('btn-stmt-this-year').addEventListener('click', () => {
-    const yr = new Date().getFullYear();
-    document.getElementById('stmt-from-date').value = `${yr}-01-01`;
-    document.getElementById('stmt-to-date').value = `${yr}-12-31`;
+    state.account.txFilter = 'all';
+    state.account.txMonth = '';
+    document.querySelectorAll('#panel-tx-filter-pills .filter-pill').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.txFilter === 'all');
+    });
     loadSellerPanel(state.account.selectedSellerId);
   });
   document.getElementById('btn-apply-stmt-dates').addEventListener('click', () =>
     loadSellerPanel(state.account.selectedSellerId)
   );
   document.getElementById('btn-print-statement').addEventListener('click', printStatement);
+  document.getElementById('btn-export-statement-csv').addEventListener('click', exportStatementCsv);
 
   document.getElementById('payment-order-id').addEventListener('change', (e) => {
     const opt = e.target.selectedOptions[0];
@@ -4189,6 +4457,13 @@ function bindEvents() {
     const gotoBtn = e.target.closest('[data-dash-goto]');
     if (gotoBtn) {
       switchView(gotoBtn.dataset.dashGoto);
+      return;
+    }
+
+    const openAccBtn = e.target.closest('[data-dash-open-account]');
+    if (openAccBtn) {
+      state.account.selectedSellerId = Number(openAccBtn.dataset.dashOpenAccount);
+      switchView('account');
       return;
     }
 

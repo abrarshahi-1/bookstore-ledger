@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@400;500;600;700&family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261129a" />
+  <link rel="stylesheet" href="/styles.css?v=20261129b" />
 </head>
 <body>
   <!-- ==================== AUTHENTICATION SCREEN ==================== -->
@@ -724,7 +724,7 @@
           </div>
         </div>
 
-        <!-- Selected Seller Financial Panel -->
+        <!-- Selected Seller Financial Panel (Unified Single-Page Seller Dashboard) -->
         <div id="seller-financial-panel" class="hidden">
           <div class="card panel-hero-card">
             <div class="panel-hero">
@@ -741,143 +741,103 @@
                   <span class="metric-label">Balance Due</span>
                   <strong id="panel-balance-due" class="panel-balance-val">Rs 0</strong>
                 </div>
-                <button type="button" id="btn-edit-panel-seller" class="btn btn-secondary btn-sm hidden">Edit Details</button>
-                <button type="button" id="btn-open-payment-modal" class="btn btn-primary btn-sm hidden">+ Record Payment</button>
+                <button type="button" id="btn-edit-panel-seller" class="btn btn-secondary btn-sm hidden">Edit Credit Limit</button>
+                <button type="button" id="btn-open-payment-modal" class="btn btn-secondary btn-sm hidden">+ Record Payment</button>
+                <button type="button" id="btn-hero-print-statement" class="btn btn-secondary btn-sm">Print Statement</button>
                 <button type="button" id="btn-panel-new-po" class="btn btn-primary btn-sm">+ New Purchase Order</button>
               </div>
             </div>
-
-            <div class="subtabs" role="tablist" aria-label="Account sections">
-              <button type="button" class="subtab-btn active" data-account-tab="overview">Overview</button>
-              <button type="button" class="subtab-btn" data-account-tab="transactions">Transactions</button>
-              <button type="button" class="subtab-btn" data-account-tab="statement">Statement</button>
-            </div>
           </div>
 
-          <!-- Sub-tab 1: Overview -->
-          <div id="account-sub-overview" class="account-subview">
-            <div class="finance-kpi-grid" id="panel-overview-kpis"></div>
+          <!-- Top Row: 5-Card Financial Summary + Credit Utilization Bar -->
+          <div class="finance-kpi-grid" id="panel-overview-kpis"></div>
+          <div id="panel-credit-utilization" class="card credit-util-card"></div>
 
-            <div class="overview-two-col">
-              <div class="card">
-                <h3 class="section-title" style="margin-bottom: 12px;">Account Details</h3>
-                <dl id="panel-overview-details" class="detail-list"></dl>
+          <!-- Middle Row: 3-Column Seller Intelligence Grid -->
+          <div class="seller-intel-grid">
+            <div class="card dash-panel">
+              <div class="card-header" style="margin-bottom: 12px;">
+                <h3 class="section-title">Account Details &amp; Terms</h3>
               </div>
-              <div class="card">
-                <h3 class="section-title" style="margin-bottom: 12px;">Recent Activity Timeline</h3>
-                <div id="panel-activity-timeline" class="timeline-list"></div>
-              </div>
+              <dl id="panel-overview-details" class="detail-list"></dl>
             </div>
-          </div>
 
-          <!-- Sub-tab 2: Transactions -->
-          <div id="account-sub-transactions" class="account-subview hidden">
-            <div class="card">
-              <div class="card-header">
+            <div class="card dash-panel">
+              <div class="card-header" style="margin-bottom: 12px;">
                 <div>
-                  <h3 class="section-title">Invoices (Purchase Orders)</h3>
-                  <p class="muted">Approved purchase orders become invoices with balance tracking.</p>
+                  <h3 class="section-title">Purchase Orders Summary</h3>
+                  <p class="muted">Latest orders &amp; status</p>
                 </div>
+                <button type="button" id="btn-panel-view-all-pos" class="btn btn-ghost btn-sm">View All POs</button>
               </div>
-              <div class="table-responsive">
-                <table class="ledger-table">
-                  <thead>
-                    <tr>
-                      <th>Date</th>
-                      <th>Invoice #</th>
-                      <th>Due Date</th>
-                      <th class="text-right">Qty</th>
-                      <th class="text-right">Amount</th>
-                      <th class="text-right">Balance Due</th>
-                      <th>Status</th>
-                      <th class="text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody id="panel-invoices-tbody"></tbody>
-                </table>
+              <div id="panel-po-summary" class="dash-list">
+                <p class="muted">No purchase orders yet.</p>
               </div>
             </div>
 
-            <div class="card">
-              <div class="card-header">
+            <div class="card dash-panel">
+              <div class="card-header" style="margin-bottom: 12px;">
                 <div>
-                  <h3 class="section-title">Payments Received</h3>
-                  <p class="muted">Cash, bank, or cheque payments received from this seller.</p>
-                </div>
-                <button type="button" id="btn-tx-record-payment" class="btn btn-primary btn-sm hidden">+ Record Payment</button>
-              </div>
-              <div class="table-responsive">
-                <table class="ledger-table">
-                  <thead>
-                    <tr>
-                      <th>Date</th>
-                      <th>Receipt #</th>
-                      <th>Invoice #</th>
-                      <th>Method</th>
-                      <th>Notes</th>
-                      <th class="text-right">Amount</th>
-                      <th id="panel-pay-actions-col" class="text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody id="panel-payments-tbody"></tbody>
-                </table>
-              </div>
-            </div>
-
-            <div class="card">
-              <div class="card-header">
-                <div>
-                  <h3 class="section-title">Book Supplies &amp; Khata Records</h3>
-                  <p class="muted">Consignment and direct book records in Seller Khata.</p>
+                  <h3 class="section-title">Top Exchanged &amp; Purchased Books</h3>
+                  <p class="muted">Most active titles for this seller</p>
                 </div>
               </div>
-              <div class="table-responsive">
-                <table class="ledger-table">
-                  <thead>
-                    <tr>
-                      <th>Ref #</th>
-                      <th>Date</th>
-                      <th>Period</th>
-                      <th>Type</th>
-                      <th class="text-right">Copies</th>
-                      <th class="text-right">Total</th>
-                      <th class="text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody id="panel-khata-tbody"></tbody>
-                </table>
+              <div id="panel-top-books" class="dash-list">
+                <p class="muted">No book activity recorded yet.</p>
               </div>
             </div>
           </div>
 
-          <!-- Sub-tab 3: Statement of Accounts -->
-          <div id="account-sub-statement" class="account-subview hidden">
-            <div class="card">
-              <div class="card-header">
-                <div>
-                  <h3 class="section-title">Statement of Accounts</h3>
-                  <p class="muted">Filter statement date range or print an A4 statement.</p>
-                </div>
-                <div class="header-actions">
-                  <button type="button" id="btn-stmt-all-time" class="btn btn-ghost btn-sm">All Time</button>
-                  <button type="button" id="btn-stmt-this-year" class="btn btn-ghost btn-sm">This Year</button>
-                  <button type="button" id="btn-print-statement" class="btn btn-primary btn-sm">Print Statement</button>
-                </div>
+          <!-- Bottom Row: Unified Ledger, Transactions & Running Statement -->
+          <div class="card table-card">
+            <div class="unified-stmt-header">
+              <div>
+                <h3 class="section-title">Seller Transactions &amp; Running Statement</h3>
+                <p class="muted">Combined monthly ledgers, purchase orders, and payments with running balance.</p>
               </div>
-              <div class="filter-bar">
-                <div class="field" style="flex: 1; min-width: 150px;">
-                  <label for="stmt-from-date">From Date</label>
-                  <input type="date" id="stmt-from-date" class="control" />
-                </div>
-                <div class="field" style="flex: 1; min-width: 150px;">
-                  <label for="stmt-to-date">To Date</label>
-                  <input type="date" id="stmt-to-date" class="control" />
-                </div>
-                <button type="button" id="btn-apply-stmt-dates" class="btn btn-secondary" style="align-self: flex-end;">Apply Range</button>
+              <div class="unified-stmt-actions">
+                <button type="button" id="btn-print-statement" class="btn btn-primary btn-sm">Print A4 Statement</button>
+                <button type="button" id="btn-export-statement-csv" class="btn btn-secondary btn-sm">Export CSV</button>
               </div>
             </div>
 
-            <div id="statement-paper" class="card statement-paper"></div>
+            <div class="unified-stmt-controls">
+              <div id="panel-tx-filter-pills" class="pill-group" role="group" aria-label="Filter transactions">
+                <button type="button" class="filter-pill active" data-tx-filter="all">All</button>
+                <button type="button" class="filter-pill" data-tx-filter="ledgers">Monthly Ledgers</button>
+                <button type="button" class="filter-pill" data-tx-filter="orders">Purchase Orders</button>
+                <button type="button" class="filter-pill" data-tx-filter="payments">Payments &amp; Credits</button>
+              </div>
+              <div class="unified-stmt-filters">
+                <select id="panel-tx-month-filter" class="control control-narrow" aria-label="Filter by month or period">
+                  <option value="">All Time</option>
+                </select>
+                <input type="date" id="stmt-from-date" class="control control-narrow" title="From Date" aria-label="From Date" />
+                <input type="date" id="stmt-to-date" class="control control-narrow" title="To Date" aria-label="To Date" />
+                <button type="button" id="btn-apply-stmt-dates" class="btn btn-secondary btn-sm">Apply Dates</button>
+                <button type="button" id="btn-stmt-all-time" class="btn btn-ghost btn-sm">Reset</button>
+              </div>
+            </div>
+
+            <div class="table-responsive">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th style="width: 105px;">Date</th>
+                    <th>Reference / Title</th>
+                    <th style="width: 125px;">Type</th>
+                    <th style="width: 80px;" class="text-right">Copies</th>
+                    <th style="width: 115px;" class="text-right">Debit (Rs)</th>
+                    <th style="width: 115px;" class="text-right">Credit (Rs)</th>
+                    <th style="width: 130px;" class="text-right">Running Balance (Rs)</th>
+                    <th style="width: 110px;" class="text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="panel-unified-tbody">
+                  <tr class="empty-row"><td colspan="8">Loading transactions...</td></tr>
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       </section>
@@ -1315,6 +1275,6 @@
   <!-- Toast Container -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="/app.js?v=20261129a"></script>
+  <script src="/app.js?v=20261129b"></script>
 </body>
 </html>
