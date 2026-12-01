@@ -2045,9 +2045,21 @@ function downloadSampleCsv() {
 }
 
 let activeWcSyncReport = null;
+let activeWcPushState = {
+  preview: null,
+  filterMode: 'all',
+  includeNegative: false,
+  lastResult: null,
+};
 
 function openWcSyncModal() {
   activeWcSyncReport = null;
+  activeWcPushState = {
+    preview: null,
+    filterMode: 'all',
+    includeNegative: false,
+    lastResult: null,
+  };
   document.getElementById('wc-sync-file-label').textContent = 'No file selected.';
   const pushPanel = document.getElementById('wc-push-panel');
   if (pushPanel) {
@@ -2061,56 +2073,168 @@ function openWcSyncModal() {
   loadWcWebhookLogs();
 }
 
-async function openWcPushPreview() {
-  const panel = document.getElementById('wc-push-panel');
-  if (!panel) return;
-  panel.classList.remove('hidden');
-  panel.innerHTML = '<p class="muted" style="font-size:13px;">Loading mapped books for WooCommerce push preview...</p>';
-  try {
-    const res = await apiFetch('/api/books/wc-push', { cache: 'no-store' });
-    const items = res.items || [];
-    const statusBadge = res.configured
-      ? `<span class="badge badge-stock-ok">WooCommerce REST API Ready (${escapeHtml(res.store_url)})</span>`
-      : '<span class="badge badge-overdue">WC_STORE_URL / WC_CONSUMER_KEY / WC_CONSUMER_SECRET Not Configured</span>';
+function getWcPushFilteredItems() {
+  const items = activeWcPushState.preview?.items || [];
+  const csvMap = new Map();
+  if (activeWcSyncReport?.matched?.length) {
+    activeWcSyncReport.matched.forEach((m) => {
+      if (m.book_id) csvMap.set(Number(m.book_id), m.wc_stock);
+    });
+  }
+  const hasCsv = csvMap.size > 0;
 
-    const rowsHtml = items
-      .map(
-        (it) => `
+  const enriched = items.map((it) => {
+    const csvWcStock = hasCsv && csvMap.has(Number(it.book_id)) ? csvMap.get(Number(it.book_id)) : null;
+    const isOutOfSync = hasCsv
+      ? csvWcStock === null || csvWcStock === undefined || Number(csvWcStock) !== Number(it.wc_push_qty)
+      : Number(it.kk_stock) !== 0;
+    return {
+      ...it,
+      csv_wc_stock: csvWcStock,
+      is_out_of_sync: isOutOfSync,
+    };
+  });
+
+  const filtered = enriched.filter((it) => {
+    if (!activeWcPushState.includeNegative && it.clamped_from_negative) return false;
+    if (activeWcPushState.filterMode === 'out_of_sync' && !it.is_out_of_sync) return false;
+    return true;
+  });
+
+  return { enriched, filtered, hasCsv };
+}
+
+function renderWcPushPanel() {
+  const panel = document.getElementById('wc-push-panel');
+  const res = activeWcPushState.preview;
+  if (!panel || !res) return;
+
+  const { enriched, filtered, hasCsv } = getWcPushFilteredItems();
+  const outOfSyncCount = enriched.filter((it) => it.is_out_of_sync).length;
+  const negCount = enriched.filter((it) => it.clamped_from_negative).length;
+
+  const statusBadge = res.configured
+    ? `<span class="badge badge-stock-ok">WooCommerce REST API Ready (${escapeHtml(res.store_url)})</span>`
+    : '<span class="badge badge-overdue">WC_STORE_URL / WC_CONSUMER_KEY / WC_CONSUMER_SECRET Not Configured</span>';
+
+  const last = activeWcPushState.lastResult;
+  const resultHtml = last
+    ? `<div class="panel-alert-banner ${last.failedCount > 0 ? 'panel-alert-warning is-blocked' : ''}" style="margin: 10px 0; ${last.failedCount === 0 ? 'background:#ecfdf5; border:1px solid #a7f3d0; color:#065f46;' : ''}">
+        <div style="width:100%;">
+          <div style="display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px;">
+            <strong>${last.failedCount > 0 ? 'WooCommerce Push Completed with Errors' : 'WooCommerce Stock Push Completed'}</strong>
+            <span class="muted" style="font-size:12px;">${escapeHtml(last.timestamp)}</span>
+          </div>
+          <div style="margin-top:4px; font-size:13px;">
+            Total Requested: <strong>${last.totalAttempted}</strong> &bull;
+            Succeeded: <strong>${last.succeededCount}</strong> &bull;
+            Failed: <strong>${last.failedCount}</strong>
+          </div>
+          ${
+            last.errors.length
+              ? `<ul style="margin:6px 0 0 18px; font-size:12px;">${last.errors
+                  .map((e) => `<li>WC #${escapeHtml(e.wc_product_id)}: ${escapeHtml(e.message)}</li>`)
+                  .join('')}</ul>`
+              : ''
+          }
+        </div>
+      </div>`
+    : '';
+
+  const rowsHtml = filtered
+    .map((it) => {
+      const csvCol = hasCsv
+        ? `<td class="num-cell">${it.csv_wc_stock !== null && it.csv_wc_stock !== undefined ? it.csv_wc_stock : '—'}</td>`
+        : '';
+      const syncBadge = hasCsv
+        ? it.is_out_of_sync
+          ? '<span class="badge badge-due">Out of Sync</span>'
+          : '<span class="badge badge-stock-ok">In Sync</span>'
+        : it.clamped_from_negative
+          ? '<span class="badge badge-overdue">Clamped (0)</span>'
+          : '<span class="badge">Ready</span>';
+      return `
         <tr>
           <td class="num">${it.wc_product_id}</td>
           <td><strong>${escapeHtml(it.title)}</strong></td>
           <td class="num-cell">${it.kk_stock}${it.clamped_from_negative ? ' <span class="badge badge-overdue">Negative</span>' : ''}</td>
+          ${csvCol}
           <td class="num-cell"><strong>${it.wc_push_qty}</strong></td>
+          <td>${syncBadge}</td>
         </tr>
-      `
-      )
-      .join('');
+      `;
+    })
+    .join('');
 
-    panel.innerHTML = `
-      <div class="card" style="background: var(--surface-subtle); padding: 14px 16px; margin-bottom: 0;">
-        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px;">
-          <div>
-            <strong>Kitab Khata &rarr; WooCommerce Stock Push</strong>
-            <div style="margin-top:4px;">${statusBadge}</div>
-            <div class="muted" style="font-size:12px; margin-top:4px;">Pushes <code>stock_quantity</code> via WooCommerce REST API (negative Kitab Khata stock clamped to <code>0</code>). Loop-safe: product updates do not trigger <code>order.updated</code> webhooks.</div>
-          </div>
-          <div style="display:flex; gap:8px;">
-            <button type="button" id="btn-wc-push-execute" class="btn btn-primary btn-sm" ${!res.configured || !items.length ? 'disabled' : ''}>Push ${items.length} Mapped Book(s)</button>
-            <button type="button" id="btn-wc-push-close" class="btn btn-ghost btn-sm">Hide</button>
-          </div>
+  panel.innerHTML = `
+    <div class="card" style="background: var(--surface-subtle); padding: 14px 16px; margin-bottom: 0;">
+      <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px;">
+        <div>
+          <strong>Kitab Khata &rarr; WooCommerce Stock Push</strong>
+          <div style="margin-top:4px;">${statusBadge}</div>
+          <div class="muted" style="font-size:12px; margin-top:4px;">Pushes <code>stock_quantity</code> via WooCommerce REST API. Loop-safe: product updates do not trigger <code>order.updated</code> webhooks.</div>
         </div>
-        ${
-          items.length
-            ? `<div class="table-responsive" style="max-height:180px; overflow:auto; background:#fff; border:1px solid var(--border); border-radius:8px;">
-                <table class="ledger-table">
-                  <thead><tr><th style="width:80px;">WC ID</th><th>Book Title</th><th class="text-right" style="width:110px;">KK Stock</th><th class="text-right" style="width:110px;">WC Push Qty</th></tr></thead>
-                  <tbody>${rowsHtml}</tbody>
-                </table>
-              </div>`
-            : '<p class="muted" style="margin:0; font-size:12.5px;">No books with a linked WC Product ID yet. Run a CSV Dry-Run first to link WC Product IDs.</p>'
-        }
+        <div style="display:flex; gap:8px;">
+          <button type="button" id="btn-wc-push-execute" class="btn btn-primary btn-sm" ${!res.configured || !filtered.length ? 'disabled' : ''}>Push ${filtered.length} Mapped Book(s)</button>
+          <button type="button" id="btn-wc-push-close" class="btn btn-ghost btn-sm">Hide</button>
+        </div>
       </div>
-    `;
+
+      ${resultHtml}
+
+      <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px;">
+        <div class="pill-group" role="group" aria-label="Filter push books">
+          <button type="button" class="filter-pill ${activeWcPushState.filterMode === 'out_of_sync' ? 'active' : ''}" data-wc-push-filter="out_of_sync">
+            ${hasCsv ? `Out of Sync Only (${outOfSyncCount})` : `Non-Zero Stock (${outOfSyncCount})`}
+          </button>
+          <button type="button" class="filter-pill ${activeWcPushState.filterMode === 'all' ? 'active' : ''}" data-wc-push-filter="all">
+            All Mapped (${enriched.length})
+          </button>
+        </div>
+        <label style="display:inline-flex; align-items:center; gap:6px; font-size:12.5px; font-weight:600;">
+          <input type="checkbox" id="wc-push-include-neg" ${activeWcPushState.includeNegative ? 'checked' : ''} />
+          Include negative-stock items (${negCount}, clamped to 0)
+        </label>
+      </div>
+
+      ${
+        filtered.length
+          ? `<div class="table-responsive" style="max-height:200px; overflow:auto; background:#fff; border:1px solid var(--border); border-radius:8px;">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th style="width:75px;">WC ID</th>
+                    <th>Book Title</th>
+                    <th class="text-right" style="width:105px;">KK Stock</th>
+                    ${hasCsv ? '<th class="text-right" style="width:105px;">WC CSV</th>' : ''}
+                    <th class="text-right" style="width:105px;">Push Qty</th>
+                    <th style="width:110px;">Status</th>
+                  </tr>
+                </thead>
+                <tbody>${rowsHtml}</tbody>
+              </table>
+            </div>`
+          : '<p class="muted" style="margin:0; font-size:12.5px;">No mapped books match the current filter.</p>'
+      }
+    </div>
+  `;
+}
+
+async function openWcPushPreview(preserveResult = false) {
+  const panel = document.getElementById('wc-push-panel');
+  if (!panel) return;
+  panel.classList.remove('hidden');
+  if (!preserveResult) {
+    activeWcPushState.lastResult = null;
+  }
+  panel.innerHTML = '<p class="muted" style="font-size:13px;">Loading mapped books for WooCommerce push preview...</p>';
+  try {
+    const res = await apiFetch('/api/books/wc-push', { cache: 'no-store' });
+    activeWcPushState.preview = res;
+    if (!preserveResult && activeWcSyncReport?.matched?.length) {
+      activeWcPushState.filterMode = 'out_of_sync';
+    }
+    renderWcPushPanel();
   } catch (err) {
     panel.innerHTML = `<p class="text-danger">${escapeHtml(err.message)}</p>`;
   }
@@ -2119,27 +2243,48 @@ async function openWcPushPreview() {
 async function executeWcPush() {
   const btn = document.getElementById('btn-wc-push-execute');
   if (!btn) return;
-  if (!confirm('Push current Kitab Khata stock quantities to WooCommerce for all mapped products?')) return;
+  const { filtered } = getWcPushFilteredItems();
+  if (!filtered.length) {
+    showToast('No filtered books selected to push.', 'error');
+    return;
+  }
+  if (!confirm(`Push current Kitab Khata stock quantities to WooCommerce for ${filtered.length} book(s)?`)) {
+    return;
+  }
+  const targetIds = filtered.map((it) => it.book_id);
   btn.disabled = true;
-  btn.textContent = 'Pushing...';
+  btn.textContent = `Pushing ${targetIds.length}...`;
   try {
     const res = await apiFetch('/api/books/wc-push', {
       method: 'POST',
-      body: JSON.stringify({}),
+      body: JSON.stringify({ book_ids: targetIds }),
     });
+    activeWcPushState.lastResult = {
+      timestamp: new Date().toLocaleString('en-PK'),
+      totalAttempted: targetIds.length,
+      succeededCount: Number(res.pushed_count || 0),
+      failedCount: Number(res.error_count || 0),
+      errors: Array.isArray(res.errors) ? res.errors : [],
+    };
     if (res.error_count > 0) {
       showToast(
-        `Pushed ${res.pushed_count} product(s); ${res.error_count} failed (see console/details).`,
+        `Pushed ${res.pushed_count} of ${targetIds.length} product(s); ${res.error_count} failed.`,
         'error'
       );
     } else {
       showToast(`Pushed stock to WooCommerce for ${res.pushed_count} product(s).`, 'success');
     }
-    await openWcPushPreview();
+    await openWcPushPreview(true);
   } catch (err) {
+    activeWcPushState.lastResult = {
+      timestamp: new Date().toLocaleString('en-PK'),
+      totalAttempted: targetIds.length,
+      succeededCount: 0,
+      failedCount: targetIds.length,
+      errors: [{ wc_product_id: 'Batch', message: err.message }],
+    };
     showToast(err.message, 'error');
-    btn.disabled = false;
-    btn.textContent = 'Retry Push';
+    renderWcPushPanel();
   }
 }
 
@@ -4524,11 +4669,23 @@ function bindEvents() {
 
   // Catalog: CSV import, WooCommerce Sync & filters
   document.getElementById('btn-wc-sync').addEventListener('click', openWcSyncModal);
-  document.getElementById('btn-wc-push-preview')?.addEventListener('click', openWcPushPreview);
+  document.getElementById('btn-wc-push-preview')?.addEventListener('click', () => openWcPushPreview(false));
   document.getElementById('wc-push-panel')?.addEventListener('click', (e) => {
+    const filterBtn = e.target.closest('[data-wc-push-filter]');
+    if (filterBtn) {
+      activeWcPushState.filterMode = filterBtn.dataset.wcPushFilter || 'all';
+      renderWcPushPanel();
+      return;
+    }
     if (e.target.closest('#btn-wc-push-execute')) executeWcPush();
     if (e.target.closest('#btn-wc-push-close')) {
       document.getElementById('wc-push-panel').classList.add('hidden');
+    }
+  });
+  document.getElementById('wc-push-panel')?.addEventListener('change', (e) => {
+    if (e.target.id === 'wc-push-include-neg') {
+      activeWcPushState.includeNegative = Boolean(e.target.checked);
+      renderWcPushPanel();
     }
   });
   document.getElementById('wc-sync-report')?.addEventListener('click', async (e) => {
