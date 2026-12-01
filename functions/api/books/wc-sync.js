@@ -37,9 +37,10 @@ function findBestTitleMatch(wcName, books) {
   if (exact) return { book: exact, matchBy: 'title_exact' };
 
   const segments = String(wcName || '')
-    .split('|')
+    .split(/[|—–-]+/)
     .map((seg) => normalizeTitle(seg))
-    .filter((seg) => seg.length >= 4);
+    .filter((seg) => seg.length >= 4)
+    .sort((a, b) => b.length - a.length);
 
   for (const seg of segments) {
     const segExact = books.find((b) => b._normTitle === seg);
@@ -142,6 +143,7 @@ export async function onRequestPost({ request, env }) {
     const unmatched = [];
     let stockMismatchCount = 0;
     let metadataLinkCount = 0;
+    let negativeStockCount = 0;
 
     for (const raw of items) {
       const wcId = parseWcId(raw.wc_product_id);
@@ -181,6 +183,7 @@ export async function onRequestPost({ request, env }) {
       }
 
       const kkStock = Number(book.stock || 0);
+      const isNegativeKkStock = kkStock < 0;
       const stockDiffers = wcStock !== null && wcStock !== kkStock;
       const needsMetadataLink =
         (wcId && Number(book.wc_product_id || 0) !== wcId) ||
@@ -188,6 +191,7 @@ export async function onRequestPost({ request, env }) {
 
       if (stockDiffers) stockMismatchCount++;
       if (needsMetadataLink) metadataLinkCount++;
+      if (isNegativeKkStock) negativeStockCount++;
 
       matched.push({
         wc_product_id: wcId,
@@ -198,6 +202,7 @@ export async function onRequestPost({ request, env }) {
         book_title: book.title,
         book_publisher: book.publisher || '',
         kk_stock: kkStock,
+        is_negative_kk_stock: isNegativeKkStock,
         kk_isbn_gtin: book.isbn_gtin || '',
         kk_wc_product_id: book.wc_product_id || null,
         match_by: matchBy,
@@ -213,6 +218,7 @@ export async function onRequestPost({ request, env }) {
         matched_count: matched.length,
         stock_mismatch_count: stockMismatchCount,
         metadata_to_link_count: metadataLinkCount,
+        negative_stock_count: negativeStockCount,
         unmatched_count: unmatched.length,
       },
       matched,

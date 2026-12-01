@@ -1,6 +1,6 @@
 import { ensureBookStockSchema, json } from '../../../lib/auth.js';
 
-const DEDUCT_STATUSES = new Set(['processing', 'completed', 'booked']);
+const DEDUCT_STATUSES = new Set(['processing', 'completed', 'booked', 'paid']);
 const RESTORE_STATUSES = new Set(['cancelled', 'refunded', 'failed']);
 
 function constantTimeEqual(a, b) {
@@ -112,6 +112,7 @@ export async function onRequestPost({ request, env }) {
     const rawBody = await request.text();
     const signature = request.headers.get('X-WC-Webhook-Signature') || '';
     const topic = request.headers.get('X-WC-Webhook-Topic') || '';
+    const resource = String(request.headers.get('X-WC-Webhook-Resource') || '').trim().toLowerCase();
     const deliveryId = request.headers.get('X-WC-Webhook-Delivery-ID') || '';
     const trimmedBody = rawBody.trim();
     const sigPreview = signature
@@ -208,7 +209,22 @@ export async function onRequestPost({ request, env }) {
     }
 
     const wcOrderId = Number(payload?.id);
-    const status = String(payload?.status || '').trim().toLowerCase();
+    const status = String(payload?.status || '').trim().toLowerCase().replace(/^wc-/, '');
+
+    // Loop guard: ignore non-order webhook topics (e.g. product.updated triggered by a stock push)
+    if (resource && resource !== 'order') {
+      const reason = `Ignored non-order webhook resource "${resource}" (loop safety).`;
+      await buildDeliveryInsert(env.DB, {
+        deliveryId,
+        topic,
+        wcOrderId: Number.isInteger(wcOrderId) && wcOrderId > 0 ? wcOrderId : 0,
+        action: 'ignored',
+        status,
+        outcome: 'ignored',
+        reason,
+      }).run();
+      return json({ ok: true, ignored: true, reason });
+    }
 
     if (!Number.isInteger(wcOrderId) || wcOrderId <= 0) {
       await buildDeliveryInsert(env.DB, {

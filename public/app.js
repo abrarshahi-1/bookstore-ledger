@@ -1510,7 +1510,8 @@ function getFilteredCatalogBooks() {
   const search = document.getElementById('catalog-search').value.trim().toLowerCase();
   const publisherFilter = document.getElementById('catalog-publisher-filter').value.trim();
   const langFilter = document.getElementById('catalog-lang-filter').value;
-  const hasFilter = Boolean(search || publisherFilter || langFilter);
+  const mappingFilter = document.getElementById('catalog-mapping-filter')?.value || '';
+  const hasFilter = Boolean(search || publisherFilter || langFilter || mappingFilter);
 
   const filtered = state.books.filter((b) => {
     if (langFilter && b.language !== langFilter) return false;
@@ -1520,6 +1521,10 @@ function getFilteredCatalogBooks() {
     ) {
       return false;
     }
+    if (mappingFilter === 'unmapped' && (b.wc_product_id || b.isbn_gtin)) return false;
+    if (mappingFilter === 'no_wc_id' && b.wc_product_id) return false;
+    if (mappingFilter === 'negative_stock' && Number(b.stock || 0) >= 0) return false;
+    if (mappingFilter === 'zero_or_neg' && Number(b.stock || 0) > 0) return false;
     if (
       search &&
       !b.title.toLowerCase().includes(search) &&
@@ -2044,11 +2049,91 @@ let activeWcSyncReport = null;
 function openWcSyncModal() {
   activeWcSyncReport = null;
   document.getElementById('wc-sync-file-label').textContent = 'No file selected.';
+  const pushPanel = document.getElementById('wc-push-panel');
+  if (pushPanel) {
+    pushPanel.classList.add('hidden');
+    pushPanel.innerHTML = '';
+  }
   document.getElementById('wc-sync-report').innerHTML =
     '<p class="muted">Select a WooCommerce Products Export CSV to preview matched books, stock mismatches, and unmatched items.</p>';
   document.getElementById('btn-wc-sync-apply').classList.add('hidden');
   document.getElementById('wc-sync-modal').classList.remove('hidden');
   loadWcWebhookLogs();
+}
+
+async function openWcPushPreview() {
+  const panel = document.getElementById('wc-push-panel');
+  if (!panel) return;
+  panel.classList.remove('hidden');
+  panel.innerHTML = '<p class="muted" style="font-size:13px;">Loading mapped books for WooCommerce push preview...</p>';
+  try {
+    const res = await apiFetch('/api/books/wc-push', { cache: 'no-store' });
+    const items = res.items || [];
+    const statusBadge = res.configured
+      ? `<span class="badge badge-stock-ok">WooCommerce REST API Ready (${escapeHtml(res.store_url)})</span>`
+      : '<span class="badge badge-overdue">WC_STORE_URL / WC_CONSUMER_KEY / WC_CONSUMER_SECRET Not Configured</span>';
+
+    const rowsHtml = items
+      .slice(0, 50)
+      .map(
+        (it) => `
+        <tr>
+          <td class="num">${it.wc_product_id}</td>
+          <td><strong>${escapeHtml(it.title)}</strong></td>
+          <td class="num-cell">${it.kk_stock}${it.clamped_from_negative ? ' <span class="badge badge-overdue">Negative</span>' : ''}</td>
+          <td class="num-cell"><strong>${it.wc_push_qty}</strong></td>
+        </tr>
+      `
+      )
+      .join('');
+
+    panel.innerHTML = `
+      <div class="card" style="background: var(--surface-subtle); padding: 14px 16px; margin-bottom: 0;">
+        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px;">
+          <div>
+            <strong>Kitab Khata &rarr; WooCommerce Stock Push</strong>
+            <div style="margin-top:4px;">${statusBadge}</div>
+            <div class="muted" style="font-size:12px; margin-top:4px;">Pushes <code>stock_quantity</code> via WooCommerce REST API (negative Kitab Khata stock clamped to <code>0</code>). Loop-safe: product updates do not trigger <code>order.updated</code> webhooks.</div>
+          </div>
+          <div style="display:flex; gap:8px;">
+            <button type="button" id="btn-wc-push-execute" class="btn btn-primary btn-sm" ${!res.configured || !items.length ? 'disabled' : ''}>Push ${items.length} Mapped Book(s)</button>
+            <button type="button" id="btn-wc-push-close" class="btn btn-ghost btn-sm">Hide</button>
+          </div>
+        </div>
+        ${
+          items.length
+            ? `<div class="table-responsive" style="max-height:180px; overflow:auto; background:#fff; border:1px solid var(--border); border-radius:8px;">
+                <table class="ledger-table">
+                  <thead><tr><th style="width:80px;">WC ID</th><th>Book Title</th><th class="text-right" style="width:110px;">KK Stock</th><th class="text-right" style="width:110px;">WC Push Qty</th></tr></thead>
+                  <tbody>${rowsHtml}</tbody>
+                </table>
+              </div>`
+            : '<p class="muted" style="margin:0; font-size:12.5px;">No books with a linked WC Product ID yet. Run a CSV Dry-Run first to link WC Product IDs.</p>'
+        }
+      </div>
+    `;
+  } catch (err) {
+    panel.innerHTML = `<p class="text-danger">${escapeHtml(err.message)}</p>`;
+  }
+}
+
+async function executeWcPush() {
+  const btn = document.getElementById('btn-wc-push-execute');
+  if (!btn) return;
+  if (!confirm('Push current Kitab Khata stock quantities to WooCommerce for all mapped products?')) return;
+  btn.disabled = true;
+  btn.textContent = 'Pushing...';
+  try {
+    const res = await apiFetch('/api/books/wc-push', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    showToast(`Pushed stock to WooCommerce for ${res.pushed_count} product(s).`, 'success');
+    await openWcPushPreview();
+  } catch (err) {
+    showToast(err.message, 'error');
+    btn.disabled = false;
+  }
 }
 
 async function loadWcWebhookLogs() {
@@ -2210,6 +2295,9 @@ function renderWcSyncReport(report) {
   const matchedRowsHtml = matched
     .map((m, i) => {
       const wcStockText = m.wc_stock !== null && m.wc_stock !== undefined ? m.wc_stock : '—';
+      const negBadge = m.is_negative_kk_stock
+        ? ` <span class="badge badge-overdue">Negative KK (${m.kk_stock})</span>`
+        : '';
       const stockBadge = m.stock_differs
         ? `<span class="badge badge-overdue">Mismatch (${m.kk_stock} → ${wcStockText})</span>`
         : m.wc_stock === null
@@ -2225,7 +2313,7 @@ function renderWcSyncReport(report) {
             <strong>${escapeHtml(m.book_title)}</strong>
             <div class="muted" style="font-size:11.5px;">WC: ${escapeHtml(m.wc_title)} • Matched by: ${escapeHtml(m.match_by)}</div>
           </td>
-          <td class="num-cell">${m.kk_stock}</td>
+          <td class="num-cell">${m.kk_stock}${negBadge}</td>
           <td class="num-cell">${wcStockText}</td>
           <td>${stockBadge}</td>
         </tr>
@@ -2233,14 +2321,29 @@ function renderWcSyncReport(report) {
     })
     .join('');
 
+  const bookOptionsHtml = state.books
+    .slice()
+    .sort((a, b) => String(a.title || '').localeCompare(String(b.title || '')))
+    .map((b) => `<option value="${b.id}">${escapeHtml(b.title)}${b.wc_product_id ? ` [WC #${b.wc_product_id}]` : ''}</option>`)
+    .join('');
+
   const unmatchedRowsHtml = unmatched
     .map(
-      (u) => `
-      <tr>
+      (u, ui) => `
+      <tr data-unmatched-row="${ui}">
         <td class="num">${u.wc_product_id || '—'}</td>
         <td class="num">${escapeHtml(u.isbn_gtin || '—')}</td>
         <td>${escapeHtml(u.wc_title)}</td>
         <td class="num-cell">${u.wc_stock !== null && u.wc_stock !== undefined ? u.wc_stock : '—'}</td>
+        <td>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <select class="control control-inline" data-manual-map-select="${ui}" style="min-width:190px;">
+              <option value="">Select Kitab Khata book...</option>
+              ${bookOptionsHtml}
+            </select>
+            <button type="button" class="btn btn-secondary btn-sm" data-manual-map-btn="${ui}">Link</button>
+          </div>
+        </td>
       </tr>
     `
     )
@@ -2252,6 +2355,7 @@ function renderWcSyncReport(report) {
       <div class="kpi-card"><div class="metric-label">Matched Books</div><div class="kpi-val">${summary.matched_count}</div></div>
       <div class="kpi-card kpi-highlight"><div class="metric-label">Stock Mismatches</div><div class="kpi-val text-danger">${summary.stock_mismatch_count}</div></div>
       <div class="kpi-card"><div class="metric-label">IDs/ISBNs To Link</div><div class="kpi-val">${summary.metadata_to_link_count}</div></div>
+      <div class="kpi-card"><div class="metric-label">Negative KK Stock</div><div class="kpi-val text-danger">${summary.negative_stock_count || 0}</div></div>
       <div class="kpi-card"><div class="metric-label">Unmatched WC Items</div><div class="kpi-val">${summary.unmatched_count}</div></div>
     </div>
 
@@ -2294,6 +2398,7 @@ function renderWcSyncReport(report) {
                     <th style="width:130px;">ISBN / GTIN</th>
                     <th>WooCommerce Title</th>
                     <th style="width:80px;" class="text-right">WC Stock</th>
+                    <th style="width:270px;">Manual Link to Kitab Khata</th>
                   </tr>
                 </thead>
                 <tbody>${unmatchedRowsHtml}</tbody>
@@ -4412,6 +4517,49 @@ function bindEvents() {
 
   // Catalog: CSV import, WooCommerce Sync & filters
   document.getElementById('btn-wc-sync').addEventListener('click', openWcSyncModal);
+  document.getElementById('btn-wc-push-preview')?.addEventListener('click', openWcPushPreview);
+  document.getElementById('wc-push-panel')?.addEventListener('click', (e) => {
+    if (e.target.closest('#btn-wc-push-execute')) executeWcPush();
+    if (e.target.closest('#btn-wc-push-close')) {
+      document.getElementById('wc-push-panel').classList.add('hidden');
+    }
+  });
+  document.getElementById('wc-sync-report')?.addEventListener('click', async (e) => {
+    const mapBtn = e.target.closest('[data-manual-map-btn]');
+    if (!mapBtn || !activeWcSyncReport) return;
+    const ui = Number(mapBtn.dataset.manualMapBtn);
+    const sel = document.querySelector(`[data-manual-map-select="${ui}"]`);
+    const bookId = Number(sel?.value || 0);
+    if (!bookId) return showToast('Select a Kitab Khata book first.', 'error');
+    const item = activeWcSyncReport.unmatched?.[ui];
+    if (!item) return;
+
+    mapBtn.disabled = true;
+    try {
+      await apiFetch('/api/books/wc-sync', {
+        method: 'POST',
+        body: JSON.stringify({
+          mode: 'apply',
+          updates: [
+            {
+              book_id: bookId,
+              wc_product_id: item.wc_product_id,
+              isbn_gtin: item.isbn_gtin,
+              wc_stock: item.wc_stock,
+              sync_metadata: true,
+              sync_stock: false,
+            },
+          ],
+        }),
+      });
+      await loadBooks();
+      showToast(`Linked WC #${item.wc_product_id || 'item'} to Kitab Khata book.`, 'success');
+      mapBtn.textContent = 'Linked';
+    } catch (err) {
+      showToast(err.message, 'error');
+      mapBtn.disabled = false;
+    }
+  });
   document.getElementById('btn-refresh-wc-logs')?.addEventListener('click', loadWcWebhookLogs);
   document.getElementById('btn-copy-wc-webhook-url')?.addEventListener('click', async () => {
     const urlText = document.getElementById('wc-webhook-url-text')?.textContent?.trim() || '';
@@ -4440,6 +4588,7 @@ function bindEvents() {
   document.getElementById('catalog-search').addEventListener('input', renderCatalogTable);
   document.getElementById('catalog-publisher-filter').addEventListener('change', renderCatalogTable);
   document.getElementById('catalog-lang-filter').addEventListener('change', renderCatalogTable);
+  document.getElementById('catalog-mapping-filter')?.addEventListener('change', renderCatalogTable);
   document.getElementById('catalog-sort').addEventListener('change', (e) => {
     const val = String(e.target.value || '');
     if (!val) {

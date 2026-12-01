@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@400;500;600;700&family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261201d" />
+  <link rel="stylesheet" href="/styles.css?v=20261201e" />
 </head>
 <body>
   <!-- ==================== AUTHENTICATION SCREEN ==================== -->
@@ -462,6 +462,13 @@
               <option value="ur">Urdu (ur)</option>
               <option value="ar">Arabic (ar)</option>
               <option value="en">English (en)</option>
+            </select>
+            <select id="catalog-mapping-filter" class="control control-narrow" aria-label="Filter by mapping or stock">
+              <option value="">All Stock &amp; Mapping</option>
+              <option value="unmapped">Unmapped (No WC ID &amp; ISBN)</option>
+              <option value="no_wc_id">Missing WC ID</option>
+              <option value="negative_stock">Negative Stock (&lt; 0)</option>
+              <option value="zero_or_neg">Out of Stock (&le; 0)</option>
             </select>
             <select id="catalog-sort" class="control control-narrow" aria-label="Sort catalog">
               <option value="">Sort: Default</option>
@@ -1328,6 +1335,7 @@
             <div>
               <strong>Real-Time Order Webhook Endpoint</strong>
               <div class="muted" style="font-size:12px;">Paste this Delivery URL in WooCommerce &rarr; Settings &rarr; Advanced &rarr; Webhooks (Topic: <em>Order updated</em>).</div>
+              <div class="muted" style="font-size:11.5px; margin-top:2px;">Deducts once on: <strong>Booked, Processing, Completed, Paid</strong> &bull; Restores once on: <strong>Cancelled, Refunded, Failed</strong> &bull; Non-order topics ignored (loop-safe).</div>
             </div>
             <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
               <code id="wc-webhook-url-text" style="background:#fff; border:1px solid var(--border); padding:5px 10px; border-radius:6px; font-size:12.5px;">https://khata.ibnularabibooks.com/api/webhooks/wc-order</code>
@@ -1347,7 +1355,9 @@
             <input type="file" id="wc-sync-file-input" accept=".csv,text/csv" hidden />
           </label>
           <span id="wc-sync-file-label" class="muted" style="font-size: 13px;">No file selected.</span>
+          <button type="button" id="btn-wc-push-preview" class="btn btn-secondary btn-sm" style="margin-left:auto;">Kitab Khata &rarr; WooCommerce Push</button>
         </div>
+        <div id="wc-push-panel" class="hidden" style="margin-bottom: 14px;"></div>
         <div id="wc-sync-report"></div>
       </div>
       <div class="modal-footer">
@@ -1363,7 +1373,7 @@
   <!-- Toast Container -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="/seller-dashboard-data.js?v=20261201d"></script>
-  <script src="/app.js?v=20261201d"></script>
+  <script src="/seller-dashboard-data.js?v=20261201e"></script>
+  <script src="/app.js?v=20261201e"></script>
 </body>
 </html>
