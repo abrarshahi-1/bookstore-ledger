@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS books (
   stock INTEGER NOT NULL DEFAULT 0,
   isbn_gtin TEXT NOT NULL DEFAULT '',
   wc_product_id INTEGER DEFAULT NULL,
+  wc_parent_id INTEGER DEFAULT NULL,
   is_active INTEGER NOT NULL DEFAULT 1,
   custom_discount REAL DEFAULT NULL
 );

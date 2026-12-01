@@ -2143,8 +2143,21 @@ function renderWcPushPanel() {
           ${
             last.errors.length
               ? `<ul style="margin:6px 0 0 18px; font-size:12px;">${last.errors
-                  .map((e) => `<li>WC #${escapeHtml(e.wc_product_id)}: ${escapeHtml(e.message)}</li>`)
+                  .map((e) => `<li>WC #${escapeHtml(e.wc_product_id)}${e.title ? ` (${escapeHtml(e.title)})` : ''}: ${escapeHtml(e.message)}</li>`)
                   .join('')}</ul>`
+              : ''
+          }
+          ${
+            last.results?.length
+              ? `<details style="margin-top:6px; font-size:12px;">
+                  <summary style="cursor:pointer; font-weight:600;">View Per-Item Push Details (${last.results.length})</summary>
+                  <ul style="margin:6px 0 0 18px; max-height:130px; overflow:auto;">${last.results
+                    .map(
+                      (r) =>
+                        `<li><strong>WC #${escapeHtml(r.wc_product_id)}</strong> (${escapeHtml(r.title || '')}): <span class="${r.status === 'succeeded' ? 'dash-text-emerald' : 'text-danger'}">${escapeHtml(r.status)}</span> — ${escapeHtml(r.message)}</li>`
+                    )
+                    .join('')}</ul>
+                </details>`
               : ''
           }
         </div>
@@ -2163,10 +2176,15 @@ function renderWcPushPanel() {
         : it.clamped_from_negative
           ? '<span class="badge badge-overdue">Clamped (0)</span>'
           : '<span class="badge">Ready</span>';
+      const typeTag = it.wc_parent_id
+        ? `<div class="muted" style="font-size:11px;">Variation (Parent #${it.wc_parent_id})</div>`
+        : it.wc_type === 'variable'
+          ? '<div class="muted" style="font-size:11px;">Variable Parent (stock on child variations)</div>'
+          : '';
       return `
         <tr>
           <td class="num">${it.wc_product_id}</td>
-          <td><strong>${escapeHtml(it.title)}</strong></td>
+          <td><strong>${escapeHtml(it.title)}</strong>${typeTag}</td>
           <td class="num-cell">${it.kk_stock}${it.clamped_from_negative ? ' <span class="badge badge-overdue">Negative</span>' : ''}</td>
           ${wcCol}
           <td class="num-cell"><strong>${it.wc_push_qty}</strong></td>
@@ -2276,6 +2294,7 @@ async function executeWcPush() {
       succeededCount: Number(res.pushed_count || 0),
       failedCount: Number(res.error_count || 0),
       errors: Array.isArray(res.errors) ? res.errors : [],
+      results: Array.isArray(res.results) ? res.results : [],
     };
     if (res.error_count > 0) {
       showToast(
