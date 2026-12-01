@@ -36,7 +36,10 @@ export async function onRequestGet({ request, env }) {
       created_at: r.created_at,
     }));
 
-    return json({ logs });
+    return json({
+      secret_configured: Boolean(env.WC_WEBHOOK_SECRET),
+      logs,
+    });
   } catch (err) {
     return json({ error: 'Failed to load WooCommerce webhook logs', details: err.message }, 500);
   }

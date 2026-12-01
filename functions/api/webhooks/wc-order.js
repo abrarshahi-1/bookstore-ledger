@@ -114,16 +114,37 @@ export async function onRequestPost({ request, env }) {
     const topic = request.headers.get('X-WC-Webhook-Topic') || '';
     const deliveryId = request.headers.get('X-WC-Webhook-Delivery-ID') || '';
     const trimmedBody = rawBody.trim();
+    const sigPreview = signature
+      ? `${signature.slice(0, 12)}... (len=${signature.length})`
+      : '(missing)';
+
+    let parsedMeta = null;
+    try {
+      if (trimmedBody.startsWith('{')) parsedMeta = JSON.parse(rawBody);
+    } catch {
+      parsedMeta = null;
+    }
+    const metaOrderId = Number(parsedMeta?.id || 0);
+    const metaStatus = String(parsedMeta?.status || '').trim().toLowerCase();
 
     // Handle WooCommerce's initial webhook_id=... verification ping
     if (/^webhook_id=\d+/i.test(trimmedBody)) {
+      await ensureBookStockSchema(env.DB);
       if (signature && env.WC_WEBHOOK_SECRET) {
         const valid = await verifyWooSignature(rawBody, signature, env.WC_WEBHOOK_SECRET);
         if (!valid) {
+          await buildDeliveryInsert(env.DB, {
+            deliveryId,
+            topic: topic || 'ping',
+            wcOrderId: 0,
+            action: 'rejected',
+            status: 'ping',
+            outcome: 'rejected',
+            reason: `invalid_signature on ping (sig=${sigPreview})`,
+          }).run();
           return json({ error: 'Invalid webhook signature.' }, 401);
         }
       }
-      await ensureBookStockSchema(env.DB);
       await buildDeliveryInsert(env.DB, {
         deliveryId,
         topic: topic || 'ping',
@@ -137,11 +158,31 @@ export async function onRequestPost({ request, env }) {
     }
 
     if (!env.WC_WEBHOOK_SECRET) {
+      await ensureBookStockSchema(env.DB);
+      await buildDeliveryInsert(env.DB, {
+        deliveryId,
+        topic,
+        wcOrderId: Number.isInteger(metaOrderId) && metaOrderId > 0 ? metaOrderId : 0,
+        action: 'rejected',
+        status: metaStatus,
+        outcome: 'rejected',
+        reason: `missing_secret: WC_WEBHOOK_SECRET is not configured on Cloudflare Pages (sig=${sigPreview}).`,
+      }).run();
       return json({ error: 'WC_WEBHOOK_SECRET is not configured.' }, 500);
     }
 
     const isValidSig = await verifyWooSignature(rawBody, signature, env.WC_WEBHOOK_SECRET);
     if (!isValidSig) {
+      await ensureBookStockSchema(env.DB);
+      await buildDeliveryInsert(env.DB, {
+        deliveryId,
+        topic,
+        wcOrderId: Number.isInteger(metaOrderId) && metaOrderId > 0 ? metaOrderId : 0,
+        action: 'rejected',
+        status: metaStatus,
+        outcome: 'rejected',
+        reason: `invalid_signature: X-WC-Webhook-Signature failed HMAC-SHA256 check (sig=${sigPreview}, topic=${topic || 'none'}).`,
+      }).run();
       return json({ error: 'Invalid or missing X-WC-Webhook-Signature.' }, 401);
     }
 

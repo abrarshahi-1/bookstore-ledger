@@ -2056,11 +2056,15 @@ async function loadWcWebhookLogs() {
   if (!panel) return;
   panel.innerHTML = '<p class="muted" style="font-size:12.5px; margin:0;">Loading recent webhook deliveries...</p>';
   try {
-    const res = await apiFetch('/api/webhooks/wc-logs');
+    const res = await apiFetch('/api/webhooks/wc-logs', { cache: 'no-store' });
     const logs = res.logs || [];
+    const secretBadge = res.secret_configured
+      ? '<span class="badge badge-stock-ok">WC_WEBHOOK_SECRET: Active</span>'
+      : '<span class="badge badge-overdue">WC_WEBHOOK_SECRET: Not Configured</span>';
+    const statusHeader = `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; font-size:12px;">${secretBadge}<span class="muted">${logs.length} recent deliver${logs.length === 1 ? 'y' : 'ies'}</span></div>`;
+
     if (!logs.length) {
-      panel.innerHTML =
-        '<p class="muted" style="font-size:12.5px; margin:0;">No WooCommerce webhook deliveries recorded yet.</p>';
+      panel.innerHTML = `${statusHeader}<p class="muted" style="font-size:12.5px; margin:0;">No WooCommerce webhook deliveries recorded yet.</p>`;
       return;
     }
 
@@ -2071,11 +2075,13 @@ async function loadWcWebhookLogs() {
             ? 'badge-purchase'
             : l.action === 'restore'
               ? 'badge-stock-ok'
-              : 'badge';
+              : l.action === 'rejected'
+                ? 'badge-overdue'
+                : 'badge';
         const outcomeCls =
           l.outcome === 'applied'
             ? 'badge-stock-ok'
-            : l.outcome === 'unmatched' || l.outcome === 'partial'
+            : l.outcome === 'unmatched' || l.outcome === 'partial' || l.outcome === 'rejected'
               ? 'badge-overdue'
               : 'badge';
         const matchedText = l.matched_items.length
@@ -2117,6 +2123,7 @@ async function loadWcWebhookLogs() {
       .join('');
 
     panel.innerHTML = `
+      ${statusHeader}
       <div class="table-responsive" style="max-height: 185px; overflow: auto; background: #fff; border: 1px solid var(--border); border-radius: 8px;">
         <table class="ledger-table">
           <thead>
