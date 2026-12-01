@@ -2075,6 +2075,7 @@ function openWcSyncModal() {
 
 function getWcPushFilteredItems() {
   const items = activeWcPushState.preview?.items || [];
+  const hasLive = Boolean(activeWcPushState.preview?.live_comparison_available);
   const csvMap = new Map();
   if (activeWcSyncReport?.matched?.length) {
     activeWcSyncReport.matched.forEach((m) => {
@@ -2082,15 +2083,21 @@ function getWcPushFilteredItems() {
     });
   }
   const hasCsv = csvMap.size > 0;
+  const hasComparison = hasLive || hasCsv;
 
   const enriched = items.map((it) => {
-    const csvWcStock = hasCsv && csvMap.has(Number(it.book_id)) ? csvMap.get(Number(it.book_id)) : null;
-    const isOutOfSync = hasCsv
-      ? csvWcStock === null || csvWcStock === undefined || Number(csvWcStock) !== Number(it.wc_push_qty)
+    const wcStock =
+      hasLive && it.wc_live_stock !== null && it.wc_live_stock !== undefined
+        ? Number(it.wc_live_stock)
+        : hasCsv && csvMap.has(Number(it.book_id))
+          ? csvMap.get(Number(it.book_id))
+          : null;
+    const isOutOfSync = hasComparison
+      ? wcStock === null || wcStock === undefined || Number(wcStock) !== Number(it.wc_push_qty)
       : Number(it.kk_stock) !== 0;
     return {
       ...it,
-      csv_wc_stock: csvWcStock,
+      wc_compare_stock: wcStock,
       is_out_of_sync: isOutOfSync,
     };
   });
@@ -2101,7 +2108,7 @@ function getWcPushFilteredItems() {
     return true;
   });
 
-  return { enriched, filtered, hasCsv };
+  return { enriched, filtered, hasComparison, hasLive };
 }
 
 function renderWcPushPanel() {
@@ -2109,13 +2116,16 @@ function renderWcPushPanel() {
   const res = activeWcPushState.preview;
   if (!panel || !res) return;
 
-  const { enriched, filtered, hasCsv } = getWcPushFilteredItems();
+  const { enriched, filtered, hasComparison, hasLive } = getWcPushFilteredItems();
   const outOfSyncCount = enriched.filter((it) => it.is_out_of_sync).length;
   const negCount = enriched.filter((it) => it.clamped_from_negative).length;
 
   const statusBadge = res.configured
     ? `<span class="badge badge-stock-ok">WooCommerce REST API Ready (${escapeHtml(res.store_url)})</span>`
     : '<span class="badge badge-overdue">WC_STORE_URL / WC_CONSUMER_KEY / WC_CONSUMER_SECRET Not Configured</span>';
+  const fetchErrHtml = res.wc_fetch_error
+    ? `<div class="panel-alert-banner panel-alert-warning" style="margin: 8px 0; padding: 8px 12px; font-size: 12.5px;"><strong>Live WC Stock Check Failed:</strong> ${escapeHtml(res.wc_fetch_error)}</div>`
+    : '';
 
   const last = activeWcPushState.lastResult;
   const resultHtml = last
@@ -2143,10 +2153,10 @@ function renderWcPushPanel() {
 
   const rowsHtml = filtered
     .map((it) => {
-      const csvCol = hasCsv
-        ? `<td class="num-cell">${it.csv_wc_stock !== null && it.csv_wc_stock !== undefined ? it.csv_wc_stock : '—'}</td>`
+      const wcCol = hasComparison
+        ? `<td class="num-cell">${it.wc_compare_stock !== null && it.wc_compare_stock !== undefined ? it.wc_compare_stock : '—'}</td>`
         : '';
-      const syncBadge = hasCsv
+      const syncBadge = hasComparison
         ? it.is_out_of_sync
           ? '<span class="badge badge-due">Out of Sync</span>'
           : '<span class="badge badge-stock-ok">In Sync</span>'
@@ -2158,7 +2168,7 @@ function renderWcPushPanel() {
           <td class="num">${it.wc_product_id}</td>
           <td><strong>${escapeHtml(it.title)}</strong></td>
           <td class="num-cell">${it.kk_stock}${it.clamped_from_negative ? ' <span class="badge badge-overdue">Negative</span>' : ''}</td>
-          ${csvCol}
+          ${wcCol}
           <td class="num-cell"><strong>${it.wc_push_qty}</strong></td>
           <td>${syncBadge}</td>
         </tr>
@@ -2180,12 +2190,13 @@ function renderWcPushPanel() {
         </div>
       </div>
 
+      ${fetchErrHtml}
       ${resultHtml}
 
       <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px;">
         <div class="pill-group" role="group" aria-label="Filter push books">
           <button type="button" class="filter-pill ${activeWcPushState.filterMode === 'out_of_sync' ? 'active' : ''}" data-wc-push-filter="out_of_sync">
-            ${hasCsv ? `Out of Sync Only (${outOfSyncCount})` : `Non-Zero Stock (${outOfSyncCount})`}
+            ${hasComparison ? `Out of Sync Only (${outOfSyncCount})` : `Non-Zero Stock (${outOfSyncCount})`}
           </button>
           <button type="button" class="filter-pill ${activeWcPushState.filterMode === 'all' ? 'active' : ''}" data-wc-push-filter="all">
             All Mapped (${enriched.length})
@@ -2206,7 +2217,7 @@ function renderWcPushPanel() {
                     <th style="width:75px;">WC ID</th>
                     <th>Book Title</th>
                     <th class="text-right" style="width:105px;">KK Stock</th>
-                    ${hasCsv ? '<th class="text-right" style="width:105px;">WC CSV</th>' : ''}
+                    ${hasComparison ? `<th class="text-right" style="width:105px;">${hasLive ? 'WC Live' : 'WC CSV'}</th>` : ''}
                     <th class="text-right" style="width:105px;">Push Qty</th>
                     <th style="width:110px;">Status</th>
                   </tr>
@@ -2231,7 +2242,7 @@ async function openWcPushPreview(preserveResult = false) {
   try {
     const res = await apiFetch('/api/books/wc-push', { cache: 'no-store' });
     activeWcPushState.preview = res;
-    if (!preserveResult && activeWcSyncReport?.matched?.length) {
+    if (!preserveResult && (res.live_comparison_available || activeWcSyncReport?.matched?.length)) {
       activeWcPushState.filterMode = 'out_of_sync';
     }
     renderWcPushPanel();

@@ -45,12 +45,69 @@ export async function onRequestGet({ request, env }) {
         kk_stock: kkStock,
         wc_push_qty: Math.max(0, kkStock),
         clamped_from_negative: kkStock < 0,
+        wc_live_stock: null,
+        wc_stock_status: null,
       };
     });
+
+    let liveComparisonAvailable = false;
+    let wcFetchError = '';
+
+    if (cfg.configured && mapped.length) {
+      try {
+        const uniqueIds = Array.from(new Set(mapped.map((m) => m.wc_product_id)));
+        const liveMap = new Map();
+        const basicAuth = btoa(`${cfg.key}:${cfg.secret}`);
+
+        for (let i = 0; i < uniqueIds.length; i += 100) {
+          const chunk = uniqueIds.slice(i, i + 100);
+          const url = `${cfg.storeUrl}/wp-json/wc/v3/products?include=${chunk.join(',')}&per_page=100&_fields=id,stock_quantity,manage_stock,stock_status`;
+          const wcRes = await fetch(url, {
+            headers: {
+              Accept: 'application/json',
+              Authorization: `Basic ${basicAuth}`,
+            },
+          });
+          if (!wcRes.ok) {
+            const errTxt = await wcRes.text().catch(() => '');
+            wcFetchError = `WooCommerce REST API returned HTTP ${wcRes.status}${errTxt ? `: ${errTxt.replace(/<[^>]+>/g, ' ').trim().slice(0, 120)}` : ''}`;
+            break;
+          }
+          const wcProducts = await wcRes.json().catch(() => []);
+          if (Array.isArray(wcProducts)) {
+            for (const p of wcProducts) {
+              liveMap.set(Number(p.id), {
+                stock_quantity:
+                  p.stock_quantity !== null && p.stock_quantity !== undefined
+                    ? Number(p.stock_quantity)
+                    : null,
+                manage_stock: Boolean(p.manage_stock),
+                stock_status: p.stock_status || '',
+              });
+            }
+          }
+        }
+
+        if (!wcFetchError) {
+          liveComparisonAvailable = true;
+          for (const m of mapped) {
+            const live = liveMap.get(m.wc_product_id);
+            if (live) {
+              m.wc_live_stock = live.manage_stock ? live.stock_quantity : (live.stock_status === 'outofstock' ? 0 : live.stock_quantity);
+              m.wc_stock_status = live.stock_status;
+            }
+          }
+        }
+      } catch (fetchErr) {
+        wcFetchError = fetchErr.message || 'Could not reach WooCommerce REST API.';
+      }
+    }
 
     return json({
       configured: cfg.configured,
       store_url: cfg.storeUrl || '',
+      live_comparison_available: liveComparisonAvailable,
+      wc_fetch_error: wcFetchError,
       mapped_count: mapped.length,
       negative_count: mapped.filter((m) => m.clamped_from_negative).length,
       items: mapped,
