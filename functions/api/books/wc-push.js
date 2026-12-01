@@ -1,7 +1,15 @@
 import { ensureBookStockSchema, json, requireAdmin } from '../../../lib/auth.js';
 
+function normalizeStoreUrl(raw) {
+  let url = String(raw || '').trim().replace(/\/+$/, '');
+  if (url && !/^https?:\/\//i.test(url)) {
+    url = `https://${url}`;
+  }
+  return url;
+}
+
 function getWooApiConfig(env) {
-  const storeUrl = String(env.WC_STORE_URL || '').trim().replace(/\/+$/, '');
+  const storeUrl = normalizeStoreUrl(env.WC_STORE_URL);
   const key = String(env.WC_CONSUMER_KEY || '').trim();
   const secret = String(env.WC_CONSUMER_SECRET || '').trim();
   return {
@@ -82,11 +90,17 @@ export async function onRequestPost({ request, env }) {
     }
 
     const { results } = await env.DB.prepare(query).bind(...params).all();
-    const targets = (results || []).map((b) => ({
-      id: Number(b.wc_product_id),
-      manage_stock: true,
-      stock_quantity: Math.max(0, Math.round(Number(b.stock || 0))),
-    }));
+    const targetMap = new Map();
+    for (const b of results || []) {
+      const wcId = Number(b.wc_product_id);
+      if (!Number.isInteger(wcId) || wcId <= 0) continue;
+      targetMap.set(wcId, {
+        id: wcId,
+        manage_stock: true,
+        stock_quantity: Math.max(0, Math.round(Number(b.stock || 0))),
+      });
+    }
+    const targets = Array.from(targetMap.values());
 
     if (!targets.length) {
       return json({ error: 'No mapped books with WC Product ID found to push.' }, 400);
@@ -105,17 +119,27 @@ export async function onRequestPost({ request, env }) {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          Accept: 'application/json',
           Authorization: `Basic ${basicAuth}`,
         },
         body: JSON.stringify({ update: slice }),
       });
 
-      const data = await res.json().catch(() => ({}));
+      const rawText = await res.text();
+      let data = {};
+      try {
+        data = JSON.parse(rawText || '{}');
+      } catch {
+        data = {};
+      }
+
       if (!res.ok) {
+        const snippet = rawText ? rawText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200) : '';
         return json(
           {
-            error: data.message || `WooCommerce API error (${res.status})`,
-            details: data,
+            error: data.message || `WooCommerce API error (${res.status})${snippet ? `: ${snippet}` : ''}`,
+            wc_status: res.status,
+            wc_code: data.code || '',
           },
           502
         );

@@ -2074,7 +2074,6 @@ async function openWcPushPreview() {
       : '<span class="badge badge-overdue">WC_STORE_URL / WC_CONSUMER_KEY / WC_CONSUMER_SECRET Not Configured</span>';
 
     const rowsHtml = items
-      .slice(0, 50)
       .map(
         (it) => `
         <tr>
@@ -2128,11 +2127,19 @@ async function executeWcPush() {
       method: 'POST',
       body: JSON.stringify({}),
     });
-    showToast(`Pushed stock to WooCommerce for ${res.pushed_count} product(s).`, 'success');
+    if (res.error_count > 0) {
+      showToast(
+        `Pushed ${res.pushed_count} product(s); ${res.error_count} failed (see console/details).`,
+        'error'
+      );
+    } else {
+      showToast(`Pushed stock to WooCommerce for ${res.pushed_count} product(s).`, 'success');
+    }
     await openWcPushPreview();
   } catch (err) {
     showToast(err.message, 'error');
     btn.disabled = false;
+    btn.textContent = 'Retry Push';
   }
 }
 
