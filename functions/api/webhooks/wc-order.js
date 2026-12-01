@@ -1,6 +1,6 @@
 import { ensureBookStockSchema, json } from '../../../lib/auth.js';
 
-const DEDUCT_STATUSES = new Set(['processing', 'completed']);
+const DEDUCT_STATUSES = new Set(['processing', 'completed', 'booked']);
 const RESTORE_STATUSES = new Set(['cancelled', 'refunded', 'failed']);
 
 function constantTimeEqual(a, b) {
@@ -40,6 +40,14 @@ function normalizeIsbn(val) {
   return str.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
 }
 
+function normalizeTitle(val) {
+  return String(val || '')
+    .toLowerCase()
+    .replace(/[|،,.\-–—:()\[\]]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function extractCandidateIsbns(item) {
   const candidates = [];
   const pushVal = (v) => {
@@ -69,10 +77,42 @@ function extractCandidateIsbns(item) {
   return candidates;
 }
 
+function buildDeliveryInsert(db, {
+  deliveryId = '',
+  topic = '',
+  wcOrderId = 0,
+  action = '',
+  status = '',
+  outcome = '',
+  reason = '',
+  matchedItems = [],
+  unmatchedItems = [],
+}) {
+  return db
+    .prepare(
+      `INSERT OR IGNORE INTO wc_webhook_deliveries
+       (delivery_id, topic, wc_order_id, action, status, outcome, reason, items_json, unmatched_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .bind(
+      String(deliveryId || '').trim(),
+      String(topic || '').trim(),
+      Number(wcOrderId || 0),
+      String(action || ''),
+      String(status || ''),
+      String(outcome || ''),
+      String(reason || ''),
+      JSON.stringify(matchedItems),
+      JSON.stringify(unmatchedItems)
+    );
+}
+
 export async function onRequestPost({ request, env }) {
   try {
     const rawBody = await request.text();
     const signature = request.headers.get('X-WC-Webhook-Signature') || '';
+    const topic = request.headers.get('X-WC-Webhook-Topic') || '';
+    const deliveryId = request.headers.get('X-WC-Webhook-Delivery-ID') || '';
     const trimmedBody = rawBody.trim();
 
     // Handle WooCommerce's initial webhook_id=... verification ping
@@ -83,6 +123,16 @@ export async function onRequestPost({ request, env }) {
           return json({ error: 'Invalid webhook signature.' }, 401);
         }
       }
+      await ensureBookStockSchema(env.DB);
+      await buildDeliveryInsert(env.DB, {
+        deliveryId,
+        topic: topic || 'ping',
+        wcOrderId: 0,
+        action: 'ping',
+        status: 'ping',
+        outcome: 'ping',
+        reason: 'WooCommerce webhook verification ping accepted.',
+      }).run();
       return json({ ok: true, ping: true });
     }
 
@@ -102,10 +152,33 @@ export async function onRequestPost({ request, env }) {
       return json({ error: 'Invalid JSON payload.' }, 400);
     }
 
+    await ensureBookStockSchema(env.DB);
+
+    // Delivery-level deduplication
+    if (deliveryId) {
+      const seenDelivery = await env.DB.prepare(
+        `SELECT id FROM wc_webhook_deliveries WHERE delivery_id = ?`
+      )
+        .bind(deliveryId)
+        .first();
+      if (seenDelivery) {
+        return json({ ok: true, duplicate: true, delivery_id: deliveryId });
+      }
+    }
+
     const wcOrderId = Number(payload?.id);
     const status = String(payload?.status || '').trim().toLowerCase();
 
     if (!Number.isInteger(wcOrderId) || wcOrderId <= 0) {
+      await buildDeliveryInsert(env.DB, {
+        deliveryId,
+        topic,
+        wcOrderId: 0,
+        action: 'ignored',
+        status,
+        outcome: 'ignored',
+        reason: 'Missing valid order id.',
+      }).run();
       return json({ ok: true, ignored: true, reason: 'Missing valid order id.' });
     }
 
@@ -115,10 +188,18 @@ export async function onRequestPost({ request, env }) {
     } else if (RESTORE_STATUSES.has(status)) {
       action = 'restore';
     } else {
-      return json({ ok: true, ignored: true, wc_order_id: wcOrderId, status });
+      const reason = `Order status "${status || 'unknown'}" does not trigger stock change.`;
+      await buildDeliveryInsert(env.DB, {
+        deliveryId,
+        topic,
+        wcOrderId,
+        action: 'ignored',
+        status,
+        outcome: 'ignored',
+        reason,
+      }).run();
+      return json({ ok: true, ignored: true, wc_order_id: wcOrderId, status, reason });
     }
-
-    await ensureBookStockSchema(env.DB);
 
     const existingAction = await env.DB.prepare(
       `SELECT id FROM wc_webhook_logs WHERE wc_order_id = ? AND action = ?`
@@ -127,12 +208,23 @@ export async function onRequestPost({ request, env }) {
       .first();
 
     if (existingAction) {
+      const reason = `Already processed "${action}" for WC Order #${wcOrderId}.`;
+      await buildDeliveryInsert(env.DB, {
+        deliveryId,
+        topic,
+        wcOrderId,
+        action,
+        status,
+        outcome: 'duplicate',
+        reason,
+      }).run();
       return json({
         ok: true,
         duplicate: true,
         wc_order_id: wcOrderId,
         action,
         status,
+        reason,
       });
     }
 
@@ -143,13 +235,23 @@ export async function onRequestPost({ request, env }) {
         .bind(wcOrderId)
         .first();
       if (!priorDeduct) {
+        const reason = 'No prior stock deduction found for this order.';
+        await buildDeliveryInsert(env.DB, {
+          deliveryId,
+          topic,
+          wcOrderId,
+          action,
+          status,
+          outcome: 'ignored',
+          reason,
+        }).run();
         return json({
           ok: true,
           ignored: true,
           wc_order_id: wcOrderId,
           action,
           status,
-          reason: 'No prior deduct entry found for this order.',
+          reason,
         });
       }
     }
@@ -161,10 +263,13 @@ export async function onRequestPost({ request, env }) {
 
     const byWcId = new Map();
     const byIsbn = new Map();
+    const byTitle = new Map();
     for (const b of allBooks || []) {
       if (b.wc_product_id) byWcId.set(Number(b.wc_product_id), b);
       const norm = normalizeIsbn(b.isbn_gtin);
       if (norm) byIsbn.set(norm, b);
+      const normT = normalizeTitle(b.title);
+      if (normT && !byTitle.has(normT)) byTitle.set(normT, b);
     }
 
     const qtyByBookId = new Map();
@@ -190,6 +295,14 @@ export async function onRequestPost({ request, env }) {
         }
       }
 
+      if (!book && item?.name) {
+        const itemTitle = normalizeTitle(item.name);
+        if (itemTitle && byTitle.has(itemTitle)) {
+          book = byTitle.get(itemTitle);
+          matchedBy = 'title_exact';
+        }
+      }
+
       if (book) {
         qtyByBookId.set(book.id, (qtyByBookId.get(book.id) || 0) + qty);
         matchedItems.push({
@@ -210,6 +323,17 @@ export async function onRequestPost({ request, env }) {
       }
     }
 
+    const outcome =
+      matchedItems.length && unmatchedItems.length
+        ? 'partial'
+        : matchedItems.length
+          ? 'applied'
+          : 'unmatched';
+    const reason =
+      matchedItems.length > 0
+        ? `${action === 'deduct' ? 'Deducted' : 'Restored'} ${matchedItems.length} line item(s)${unmatchedItems.length ? `; ${unmatchedItems.length} unmatched` : ''}.`
+        : `No matching Kitab Khata books found (${unmatchedItems.length} unmatched).`;
+
     const stmts = [
       env.DB.prepare(
         `INSERT INTO wc_webhook_logs (wc_order_id, action, status, items_json, unmatched_json)
@@ -221,6 +345,17 @@ export async function onRequestPost({ request, env }) {
         JSON.stringify(matchedItems),
         JSON.stringify(unmatchedItems)
       ),
+      buildDeliveryInsert(env.DB, {
+        deliveryId,
+        topic,
+        wcOrderId,
+        action,
+        status,
+        outcome,
+        reason,
+        matchedItems,
+        unmatchedItems,
+      }),
     ];
 
     for (const [bookId, qty] of qtyByBookId.entries()) {
@@ -255,6 +390,8 @@ export async function onRequestPost({ request, env }) {
       wc_order_id: wcOrderId,
       action,
       status,
+      outcome,
+      reason,
       matched_count: matchedItems.length,
       unmatched_count: unmatchedItems.length,
       matched_items: matchedItems,

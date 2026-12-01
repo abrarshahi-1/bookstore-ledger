@@ -166,6 +166,22 @@ CREATE TABLE IF NOT EXISTS wc_webhook_logs (
 );
 CREATE INDEX IF NOT EXISTS idx_wc_logs_created ON wc_webhook_logs(created_at DESC);
 
+CREATE TABLE IF NOT EXISTS wc_webhook_deliveries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  delivery_id TEXT NOT NULL DEFAULT '',
+  topic TEXT NOT NULL DEFAULT '',
+  wc_order_id INTEGER NOT NULL DEFAULT 0,
+  action TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT '',
+  outcome TEXT NOT NULL DEFAULT '',
+  reason TEXT NOT NULL DEFAULT '',
+  items_json TEXT NOT NULL DEFAULT '[]',
+  unmatched_json TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_wc_deliveries_created ON wc_webhook_deliveries(created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_wc_deliveries_delivery_id ON wc_webhook_deliveries(delivery_id) WHERE delivery_id != '';
+
 -- ============================================================
 -- Sample Seed Data (Sellers, Urdu/Arabic/English Books & Ledgers)
 -- ============================================================

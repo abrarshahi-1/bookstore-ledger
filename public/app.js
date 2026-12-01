@@ -2066,7 +2066,18 @@ async function loadWcWebhookLogs() {
 
     const rowsHtml = logs
       .map((l) => {
-        const actionCls = l.action === 'deduct' ? 'badge-purchase' : 'badge-stock-ok';
+        const actionCls =
+          l.action === 'deduct'
+            ? 'badge-purchase'
+            : l.action === 'restore'
+              ? 'badge-stock-ok'
+              : 'badge';
+        const outcomeCls =
+          l.outcome === 'applied'
+            ? 'badge-stock-ok'
+            : l.outcome === 'unmatched' || l.outcome === 'partial'
+              ? 'badge-overdue'
+              : 'badge';
         const matchedText = l.matched_items.length
           ? l.matched_items
               .map((m) => `${escapeHtml(m.title)} (×${Number(m.quantity || 0)})`)
@@ -2076,16 +2087,29 @@ async function loadWcWebhookLogs() {
           ? `<div style="margin-top:3px;">${l.unmatched_items
               .map(
                 (u) =>
-                  `<span class="badge badge-overdue" style="margin-right:4px;">Unmatched WC ID #${u.product_id || '?'}: ${escapeHtml(u.name || 'Unknown')} (×${Number(u.quantity || 0)})</span>`
+                  `<span class="badge badge-overdue" style="margin-right:4px;">Unmatched WC ID #${u.product_id || '?'}${u.sku ? ` (SKU: ${escapeHtml(u.sku)})` : ''}: ${escapeHtml(u.name || 'Unknown')} (×${Number(u.quantity || 0)})</span>`
               )
               .join('')}</div>`
           : '';
+        const metaLine = [
+          l.topic ? `Topic: ${l.topic}` : '',
+          l.delivery_id ? `Delivery #${l.delivery_id}` : '',
+          l.reason || '',
+        ]
+          .filter(Boolean)
+          .join(' • ');
         return `
           <tr>
-            <td class="num"><strong>#${l.wc_order_id}</strong></td>
-            <td><span class="badge ${actionCls}">${escapeHtml(l.action)}</span></td>
+            <td class="num"><strong>${l.wc_order_id ? `#${l.wc_order_id}` : 'Ping'}</strong></td>
+            <td>
+              <span class="badge ${actionCls}">${escapeHtml(l.action)}</span>
+              <span class="badge ${outcomeCls}" style="margin-left:4px;">${escapeHtml(l.outcome || '')}</span>
+            </td>
             <td><span class="badge">${escapeHtml(l.status)}</span></td>
-            <td>${matchedText}${unmatchedHtml}</td>
+            <td>
+              ${matchedText}${unmatchedHtml}
+              ${metaLine ? `<div class="muted" style="font-size:11.5px; margin-top:2px;">${escapeHtml(metaLine)}</div>` : ''}
+            </td>
             <td class="num" style="white-space:nowrap;">${escapeHtml(l.created_at || '')}</td>
           </tr>
         `;
