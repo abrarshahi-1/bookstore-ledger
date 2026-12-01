@@ -1523,7 +1523,9 @@ function getFilteredCatalogBooks() {
     if (
       search &&
       !b.title.toLowerCase().includes(search) &&
-      !(b.publisher || '').toLowerCase().includes(search)
+      !(b.publisher || '').toLowerCase().includes(search) &&
+      !(b.isbn_gtin || '').toLowerCase().includes(search) &&
+      !String(b.wc_product_id || '').includes(search)
     ) {
       return false;
     }
@@ -1689,7 +1691,7 @@ function renderCatalogTable() {
 
   if (!filtered.length) {
     tbody.innerHTML =
-      `<tr class="empty-row"><td colspan="9">No books match your search criteria.</td></tr>`;
+      `<tr class="empty-row"><td colspan="11">No books match your search criteria.</td></tr>`;
     return;
   }
 
@@ -1699,6 +1701,8 @@ function renderCatalogTable() {
       const pubFmt = getTextFormatting(book.publisher, book.language);
       const stockNum = Number(book.stock || 0);
       const khataNum = Number(book.khata_copies || 0);
+      const isbnVal = book.isbn_gtin || '';
+      const wcIdVal = book.wc_product_id ? Number(book.wc_product_id) : '';
 
       if (isAdmin && state.catalog.editingBookId === book.id) {
         const discVal =
@@ -1713,6 +1717,12 @@ function renderCatalogTable() {
             </td>
             <td>
               <input type="text" class="control control-inline ${pubFmt.cls}" dir="${pubFmt.dir}" list="publisher-datalist" data-edit-field="publisher" value="${escapeHtml(book.publisher || '')}" />
+            </td>
+            <td>
+              <input type="text" class="control control-inline num" style="width: 135px;" placeholder="ISBN / GTIN" data-edit-field="isbn_gtin" value="${escapeHtml(isbnVal)}" />
+            </td>
+            <td class="text-right">
+              <input type="number" class="control control-inline control-num" style="width: 80px;" min="1" step="1" placeholder="WC ID" data-edit-field="wc_product_id" value="${wcIdVal}" />
             </td>
             <td class="text-right">
               <input
@@ -1762,6 +1772,8 @@ function renderCatalogTable() {
           <td class="col-num">${idx + 1}</td>
           <td dir="${titleFmt.dir}" class="${titleFmt.cls}"><strong>${escapeHtml(book.title)}</strong></td>
           <td dir="${pubFmt.dir}" class="${pubFmt.cls}">${escapeHtml(book.publisher || '—')}</td>
+          <td class="num">${isbnVal ? escapeHtml(isbnVal) : '<span class="muted">—</span>'}</td>
+          <td class="num-cell">${wcIdVal ? `<span class="badge">${wcIdVal}</span>` : '<span class="muted">—</span>'}</td>
           <td class="num-cell" title="${book.publisher ? 'Publisher-level discount' : 'Assign a publisher to set a publisher discount'}">
             ${book.publisher && book.publisher_discount !== null && book.publisher_discount !== undefined ? `<span class="badge">${discDisplay}</span>` : `<span class="muted">${discDisplay}</span>`}
           </td>
@@ -1956,6 +1968,13 @@ async function handleBulkCsvFile(file) {
       idxStock = findCol(['stock', 'qty', 'quantity'], -1);
     }
 
+    const idxIsbn = hasHeader
+      ? firstLower.findIndex((h) => h.includes('isbn') || h.includes('gtin') || h.includes('ean') || h.includes('upc'))
+      : -1;
+    const idxWcId = hasHeader
+      ? firstLower.findIndex((h) => h === 'wc_product_id' || h === 'wc_id' || h.includes('woocommerce'))
+      : -1;
+
     const booksPayload = [];
     for (let i = startRow; i < parsed.length; i++) {
       const cols = parsed[i];
@@ -1972,6 +1991,12 @@ async function handleBulkCsvFile(file) {
       }
       if (idxStock >= 0 && cols[idxStock] !== undefined && cols[idxStock] !== '') {
         item.stock = cols[idxStock];
+      }
+      if (idxIsbn >= 0 && cols[idxIsbn] !== undefined && cols[idxIsbn] !== '') {
+        item.isbn_gtin = cols[idxIsbn];
+      }
+      if (idxWcId >= 0 && cols[idxWcId] !== undefined && cols[idxWcId] !== '') {
+        item.wc_product_id = cols[idxWcId];
       }
       booksPayload.push(item);
     }
@@ -1997,10 +2022,10 @@ async function handleBulkCsvFile(file) {
 
 function downloadSampleCsv() {
   const sample = [
-    ['Publisher', 'Title', 'Price', 'Language', 'Discount'],
-    ['Suhail Academy', 'A Complete Guide to Understanding Islam', '1600', 'en', '35'],
-    ['Mushtaq Book Corner', 'انسان کامل — Insan-e-Kamil', '600', 'ur', '40'],
-    ['Darussalam', 'رياض الصالحين', '1900', 'ar', '30'],
+    ['Publisher', 'Title', 'Price', 'Language', 'Discount', 'Stock', 'ISBN / GTIN', 'WC_Product_ID'],
+    ['Suhail Academy', 'A Complete Guide to Understanding Islam', '1600', 'en', '35', '10', '978-969-519-198-9', '8057'],
+    ['Mushtaq Book Corner', 'انسان کامل — Insan-e-Kamil', '600', 'ur', '40', '5', '', ''],
+    ['Darussalam', 'رياض الصالحين', '1900', 'ar', '30', '8', '', ''],
   ];
   const content = '\uFEFF' + sample.map((r) => r.map(csvCell).join(',')).join('\r\n');
   const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
@@ -2012,6 +2037,228 @@ function downloadSampleCsv() {
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
+}
+
+let activeWcSyncReport = null;
+
+function openWcSyncModal() {
+  activeWcSyncReport = null;
+  document.getElementById('wc-sync-file-label').textContent = 'No file selected.';
+  document.getElementById('wc-sync-report').innerHTML =
+    '<p class="muted">Select a WooCommerce Products Export CSV to preview matched books, stock mismatches, and unmatched items.</p>';
+  document.getElementById('btn-wc-sync-apply').classList.add('hidden');
+  document.getElementById('wc-sync-modal').classList.remove('hidden');
+}
+
+async function runWcSyncDryRun(file) {
+  const reportEl = document.getElementById('wc-sync-report');
+  const applyBtn = document.getElementById('btn-wc-sync-apply');
+  document.getElementById('wc-sync-file-label').textContent = file.name;
+  reportEl.innerHTML = '<p class="muted">Running read-only dry-run against Kitab Khata catalog...</p>';
+  applyBtn.classList.add('hidden');
+
+  try {
+    const text = await file.text();
+    const parsed = parseCsvText(text);
+    if (parsed.length < 2) {
+      reportEl.innerHTML = '<p class="text-danger">CSV file is empty or missing product rows.</p>';
+      return;
+    }
+
+    const header = parsed[0].map((c) => c.trim());
+    const hLower = header.map((c) => c.toLowerCase());
+    const idxId = header.indexOf('ID');
+    const idxName = header.indexOf('Name') >= 0 ? header.indexOf('Name') : hLower.findIndex((h) => h.includes('title') || h.includes('name'));
+    const idxGtin = hLower.findIndex((h) => h.includes('isbn') || h.includes('gtin') || h.includes('ean') || h.includes('upc'));
+    const idxGlaGtin = header.indexOf('Meta: _wc_gla_gtin');
+    const idxStock = header.indexOf('Stock') >= 0 ? header.indexOf('Stock') : hLower.findIndex((h) => h === 'stock' || h.includes('qty'));
+    const idxInStock = header.indexOf('In stock?');
+    const idxPrice = header.indexOf('Regular price') >= 0 ? header.indexOf('Regular price') : hLower.findIndex((h) => h.includes('price'));
+
+    if (idxName < 0) {
+      reportEl.innerHTML = '<p class="text-danger">Could not find a "Name" or "Title" column in this CSV.</p>';
+      return;
+    }
+
+    const items = [];
+    for (let i = 1; i < parsed.length; i++) {
+      const r = parsed[i];
+      const wcTitle = (r[idxName] || '').trim();
+      if (!wcTitle) continue;
+      const gtinPrimary = idxGtin >= 0 ? (r[idxGtin] || '').trim() : '';
+      const gtinFallback = idxGlaGtin >= 0 ? (r[idxGlaGtin] || '').trim() : '';
+      items.push({
+        wc_product_id: idxId >= 0 ? (r[idxId] || '').trim() : '',
+        isbn_gtin: gtinPrimary || gtinFallback,
+        wc_title: wcTitle,
+        wc_stock: idxStock >= 0 ? (r[idxStock] ?? '') : '',
+        wc_in_stock: idxInStock >= 0 ? (r[idxInStock] ?? '') : '',
+        wc_price: idxPrice >= 0 ? (r[idxPrice] ?? '') : '',
+      });
+    }
+
+    const report = await apiFetch('/api/books/wc-sync', {
+      method: 'POST',
+      body: JSON.stringify({ mode: 'dry_run', items }),
+    });
+    activeWcSyncReport = report;
+    renderWcSyncReport(report);
+  } catch (err) {
+    reportEl.innerHTML = `<p class="text-danger">${escapeHtml(err.message)}</p>`;
+  }
+}
+
+function renderWcSyncReport(report) {
+  const reportEl = document.getElementById('wc-sync-report');
+  const applyBtn = document.getElementById('btn-wc-sync-apply');
+  const { summary, matched = [], unmatched = [] } = report;
+
+  const matchedRowsHtml = matched
+    .map((m, i) => {
+      const wcStockText = m.wc_stock !== null && m.wc_stock !== undefined ? m.wc_stock : '—';
+      const stockBadge = m.stock_differs
+        ? `<span class="badge badge-overdue">Mismatch (${m.kk_stock} → ${wcStockText})</span>`
+        : m.wc_stock === null
+          ? `<span class="badge">No WC Qty</span>`
+          : `<span class="badge badge-stock-ok">In Sync (${m.kk_stock})</span>`;
+      const defaultChecked = m.stock_differs || m.needs_metadata_link;
+      return `
+        <tr>
+          <td class="center"><input type="checkbox" class="wc-sync-row-cb" data-wc-idx="${i}" ${defaultChecked ? 'checked' : ''} /></td>
+          <td class="num">${m.wc_product_id || '—'}</td>
+          <td class="num">${escapeHtml(m.isbn_gtin || '—')}</td>
+          <td>
+            <strong>${escapeHtml(m.book_title)}</strong>
+            <div class="muted" style="font-size:11.5px;">WC: ${escapeHtml(m.wc_title)} • Matched by: ${escapeHtml(m.match_by)}</div>
+          </td>
+          <td class="num-cell">${m.kk_stock}</td>
+          <td class="num-cell">${wcStockText}</td>
+          <td>${stockBadge}</td>
+        </tr>
+      `;
+    })
+    .join('');
+
+  const unmatchedRowsHtml = unmatched
+    .map(
+      (u) => `
+      <tr>
+        <td class="num">${u.wc_product_id || '—'}</td>
+        <td class="num">${escapeHtml(u.isbn_gtin || '—')}</td>
+        <td>${escapeHtml(u.wc_title)}</td>
+        <td class="num-cell">${u.wc_stock !== null && u.wc_stock !== undefined ? u.wc_stock : '—'}</td>
+      </tr>
+    `
+    )
+    .join('');
+
+  reportEl.innerHTML = `
+    <div class="finance-kpi-grid" style="margin-bottom: 14px;">
+      <div class="kpi-card"><div class="metric-label">WC Products</div><div class="kpi-val">${summary.total_wc}</div></div>
+      <div class="kpi-card"><div class="metric-label">Matched Books</div><div class="kpi-val">${summary.matched_count}</div></div>
+      <div class="kpi-card kpi-highlight"><div class="metric-label">Stock Mismatches</div><div class="kpi-val text-danger">${summary.stock_mismatch_count}</div></div>
+      <div class="kpi-card"><div class="metric-label">IDs/ISBNs To Link</div><div class="kpi-val">${summary.metadata_to_link_count}</div></div>
+      <div class="kpi-card"><div class="metric-label">Unmatched WC Items</div><div class="kpi-val">${summary.unmatched_count}</div></div>
+    </div>
+
+    <div class="filter-bar" style="margin-bottom: 10px;">
+      <label style="display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:600;">
+        <input type="checkbox" id="wc-opt-link-meta" checked /> Link WC Product ID &amp; ISBN/GTIN
+      </label>
+      <label style="display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:600;">
+        <input type="checkbox" id="wc-opt-sync-stock" checked /> Update Kitab Khata Stock from WooCommerce
+      </label>
+    </div>
+
+    <h4 style="margin: 8px 0;">Matched Books (${matched.length})</h4>
+    <div class="table-responsive" style="max-height: 280px; overflow: auto; margin-bottom: 14px;">
+      <table class="ledger-table">
+        <thead>
+          <tr>
+            <th style="width:36px;" class="center">Sync</th>
+            <th style="width:70px;">WC ID</th>
+            <th style="width:130px;">ISBN / GTIN</th>
+            <th>Kitab Khata Book / WooCommerce Title</th>
+            <th style="width:80px;" class="text-right">KK Stock</th>
+            <th style="width:80px;" class="text-right">WC Stock</th>
+            <th style="width:155px;">Status</th>
+          </tr>
+        </thead>
+        <tbody>${matchedRowsHtml || '<tr class="empty-row"><td colspan="7">No matching books found.</td></tr>'}</tbody>
+      </table>
+    </div>
+
+    ${
+      unmatched.length
+        ? `<details>
+            <summary style="cursor:pointer; font-weight:600; margin-bottom:8px;">Unmatched WooCommerce Items (${unmatched.length})</summary>
+            <div class="table-responsive" style="max-height: 220px; overflow: auto;">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th style="width:70px;">WC ID</th>
+                    <th style="width:130px;">ISBN / GTIN</th>
+                    <th>WooCommerce Title</th>
+                    <th style="width:80px;" class="text-right">WC Stock</th>
+                  </tr>
+                </thead>
+                <tbody>${unmatchedRowsHtml}</tbody>
+              </table>
+            </div>
+          </details>`
+        : ''
+    }
+  `;
+
+  applyBtn.classList.toggle('hidden', matched.length === 0);
+}
+
+async function applyWcSyncUpdates() {
+  if (!activeWcSyncReport || !activeWcSyncReport.matched?.length) return;
+  const syncMeta = Boolean(document.getElementById('wc-opt-link-meta')?.checked);
+  const syncStock = Boolean(document.getElementById('wc-opt-sync-stock')?.checked);
+  if (!syncMeta && !syncStock) {
+    showToast('Select at least one sync option (Link ID/ISBN or Update Stock).', 'error');
+    return;
+  }
+
+  const checkedIdxs = Array.from(document.querySelectorAll('.wc-sync-row-cb:checked')).map((cb) =>
+    Number(cb.dataset.wcIdx)
+  );
+  if (!checkedIdxs.length) {
+    showToast('Select at least one matched book row to apply.', 'error');
+    return;
+  }
+
+  const updates = checkedIdxs.map((idx) => {
+    const m = activeWcSyncReport.matched[idx];
+    return {
+      book_id: m.book_id,
+      wc_product_id: m.wc_product_id,
+      isbn_gtin: m.isbn_gtin,
+      wc_stock: m.wc_stock,
+      sync_metadata: syncMeta,
+      sync_stock: syncStock,
+    };
+  });
+
+  const btn = document.getElementById('btn-wc-sync-apply');
+  btn.disabled = true;
+  btn.textContent = 'Applying...';
+  try {
+    const res = await apiFetch('/api/books/wc-sync', {
+      method: 'POST',
+      body: JSON.stringify({ mode: 'apply', updates }),
+    });
+    document.getElementById('wc-sync-modal').classList.add('hidden');
+    await loadBooks();
+    showToast(`WooCommerce sync applied to ${res.applied} book(s).`, 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Apply Selected Updates';
+  }
 }
 
 // -------------------- View 3: Seller Ledgers & History --------------------
@@ -4044,12 +4291,15 @@ function bindEvents() {
     e.preventDefault();
     const publisher = newBookPublisher.value.trim();
     const rawDisc = newBookDiscount.value.trim();
+    const wcIdRaw = document.getElementById('new-book-wc-id').value.trim();
     const payload = {
       title: newBookTitle.value.trim(),
       publisher,
       language: document.getElementById('new-book-language').value,
       retail_price: Number(document.getElementById('new-book-price').value),
       stock: Number(document.getElementById('new-book-stock').value) || 0,
+      isbn_gtin: document.getElementById('new-book-isbn').value.trim(),
+      wc_product_id: wcIdRaw ? Number(wcIdRaw) : null,
     };
     if (publisher && rawDisc !== '') {
       payload.publisher_discount = Number(rawDisc);
@@ -4066,7 +4316,14 @@ function bindEvents() {
     }
   });
 
-  // Catalog: CSV import & filters
+  // Catalog: CSV import, WooCommerce Sync & filters
+  document.getElementById('btn-wc-sync').addEventListener('click', openWcSyncModal);
+  document.getElementById('wc-sync-file-input').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (file) await runWcSyncDryRun(file);
+    e.target.value = '';
+  });
+  document.getElementById('btn-wc-sync-apply').addEventListener('click', applyWcSyncUpdates);
   document.getElementById('btn-download-sample-csv').addEventListener('click', downloadSampleCsv);
   document.getElementById('csv-file-input').addEventListener('change', async (e) => {
     const file = e.target.files[0];
@@ -4141,10 +4398,13 @@ function bindEvents() {
 
       const publisher = tr.querySelector('[data-edit-field="publisher"]').value.trim();
       const rawDisc = tr.querySelector('[data-edit-field="publisher_discount"]').value.trim();
+      const rawWcId = tr.querySelector('[data-edit-field="wc_product_id"]').value.trim();
       const payload = {
         id,
         title: tr.querySelector('[data-edit-field="title"]').value.trim(),
         publisher,
+        isbn_gtin: tr.querySelector('[data-edit-field="isbn_gtin"]').value.trim(),
+        wc_product_id: rawWcId ? Number(rawWcId) : null,
         language: tr.querySelector('[data-edit-field="language"]').value,
         stock: Number(tr.querySelector('[data-edit-field="stock"]').value) || 0,
         retail_price: Number(tr.querySelector('[data-edit-field="retail_price"]').value),

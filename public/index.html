@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@400;500;600;700&family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261130a" />
+  <link rel="stylesheet" href="/styles.css?v=20261201a" />
 </head>
 <body>
   <!-- ==================== AUTHENTICATION SCREEN ==================== -->
@@ -389,6 +389,7 @@
             <div class="catalog-header-right">
               <button type="button" id="btn-print-catalog" class="btn btn-secondary btn-sm hidden">Print List</button>
               <div id="catalog-admin-actions" class="header-actions">
+                <button type="button" id="btn-wc-sync" class="btn btn-secondary btn-sm">WooCommerce Sync</button>
                 <button type="button" id="btn-publisher-discounts" class="btn btn-secondary btn-sm">Publisher Discounts</button>
                 <button type="button" id="btn-download-sample-csv" class="btn btn-ghost btn-sm">Sample CSV</button>
                 <label class="btn btn-secondary btn-sm file-btn">
@@ -432,6 +433,14 @@
                 <label for="new-book-stock">Stock (Copies)</label>
                 <input type="number" id="new-book-stock" class="control" step="1" value="0" placeholder="0" />
               </div>
+              <div class="field">
+                <label for="new-book-isbn">ISBN / GTIN</label>
+                <input type="text" id="new-book-isbn" class="control" placeholder="e.g. 978-969-519-198-9" />
+              </div>
+              <div class="field">
+                <label for="new-book-wc-id">WC Product ID</label>
+                <input type="number" id="new-book-wc-id" class="control" min="1" step="1" placeholder="e.g. 8057" />
+              </div>
             </div>
             <div class="inline-form-actions">
               <button type="button" id="btn-cancel-add-book" class="btn btn-ghost btn-sm">Cancel</button>
@@ -444,7 +453,7 @@
 
           <!-- Search, Publisher & Language Filter -->
           <div class="filter-bar">
-            <input type="text" id="catalog-search" class="control" placeholder="Filter catalog by title or publisher..." />
+            <input type="text" id="catalog-search" class="control" placeholder="Filter catalog by title, publisher, ISBN/GTIN, or WC ID..." />
             <select id="catalog-publisher-filter" class="control control-narrow">
               <option value="">All Publishers</option>
             </select>
@@ -482,17 +491,19 @@
                   <th class="col-num">#</th>
                   <th><button type="button" class="th-sort-btn" data-sort-key="title">Title <span class="sort-ind" aria-hidden="true">⇅</span></button></th>
                   <th><button type="button" class="th-sort-btn" data-sort-key="publisher">Publisher <span class="sort-ind" aria-hidden="true">⇅</span></button></th>
-                  <th style="width: 115px;" class="text-right">Discount %</th>
-                  <th style="width: 100px;">Language</th>
-                  <th style="width: 90px;" class="text-right"><button type="button" class="th-sort-btn th-sort-right" data-sort-key="stock">Stock <span class="sort-ind" aria-hidden="true">⇅</span></button></th>
-                  <th style="width: 110px;" class="text-right"><button type="button" class="th-sort-btn th-sort-right" data-sort-key="khata_copies">In Khata <span class="sort-ind" aria-hidden="true">⇅</span></button></th>
-                  <th style="width: 140px;" class="text-right"><button type="button" class="th-sort-btn th-sort-right" data-sort-key="retail_price">Retail Price (Rs) <span class="sort-ind" aria-hidden="true">⇅</span></button></th>
-                  <th id="catalog-actions-col" style="width: 160px;" class="text-right">Actions</th>
+                  <th style="width: 145px;">ISBN / GTIN</th>
+                  <th style="width: 90px;" class="text-right">WC ID</th>
+                  <th style="width: 105px;" class="text-right">Discount %</th>
+                  <th style="width: 90px;">Language</th>
+                  <th style="width: 85px;" class="text-right"><button type="button" class="th-sort-btn th-sort-right" data-sort-key="stock">Stock <span class="sort-ind" aria-hidden="true">⇅</span></button></th>
+                  <th style="width: 105px;" class="text-right"><button type="button" class="th-sort-btn th-sort-right" data-sort-key="khata_copies">In Khata <span class="sort-ind" aria-hidden="true">⇅</span></button></th>
+                  <th style="width: 130px;" class="text-right"><button type="button" class="th-sort-btn th-sort-right" data-sort-key="retail_price">Retail Price (Rs) <span class="sort-ind" aria-hidden="true">⇅</span></button></th>
+                  <th id="catalog-actions-col" style="width: 155px;" class="text-right">Actions</th>
                 </tr>
               </thead>
               <tbody id="catalog-tbody">
                 <tr class="empty-row">
-                  <td colspan="9">Loading master catalog...</td>
+                  <td colspan="11">Loading master catalog...</td>
                 </tr>
               </tbody>
             </table>
@@ -1300,13 +1311,40 @@
     </div>
   </div>
 
+  <!-- ==================== MODAL: WOOCOMMERCE STOCK SYNC (DRY-RUN & APPLY) ==================== -->
+  <div id="wc-sync-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="wc-sync-title">
+    <div class="modal modal-xl">
+      <div class="modal-header">
+        <div>
+          <h3 id="wc-sync-title">WooCommerce Stock &amp; ID Sync</h3>
+          <p class="muted">Upload a WooCommerce Product Export CSV to run a read-only dry-run comparing WC Product ID, ISBN/GTIN, and Stock against Kitab Khata.</p>
+        </div>
+        <button type="button" class="icon-btn" data-close-modal="wc-sync-modal" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="filter-bar" style="margin-bottom: 12px;">
+          <label class="btn btn-primary btn-sm file-btn">
+            Choose WooCommerce Export CSV
+            <input type="file" id="wc-sync-file-input" accept=".csv,text/csv" hidden />
+          </label>
+          <span id="wc-sync-file-label" class="muted" style="font-size: 13px;">No file selected.</span>
+        </div>
+        <div id="wc-sync-report"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" data-close-modal="wc-sync-modal">Close</button>
+        <button type="button" id="btn-wc-sync-apply" class="btn btn-primary hidden">Apply Selected Updates</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== PRINT-ONLY A4 INVOICE CONTAINER ==================== -->
   <section id="print-invoice" class="print-invoice" aria-hidden="true"></section>
 
   <!-- Toast Container -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="/seller-dashboard-data.js?v=20261130a"></script>
-  <script src="/app.js?v=20261130a"></script>
+  <script src="/seller-dashboard-data.js?v=20261201a"></script>
+  <script src="/app.js?v=20261201a"></script>
 </body>
 </html>

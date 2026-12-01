@@ -24,6 +24,8 @@ CREATE TABLE IF NOT EXISTS books (
   language TEXT NOT NULL DEFAULT 'ur' CHECK (language IN ('ur', 'ar', 'en')),
   retail_price INTEGER NOT NULL DEFAULT 0,
   stock INTEGER NOT NULL DEFAULT 0,
+  isbn_gtin TEXT NOT NULL DEFAULT '',
+  wc_product_id INTEGER DEFAULT NULL,
   is_active INTEGER NOT NULL DEFAULT 1,
   custom_discount REAL DEFAULT NULL
 );
@@ -135,6 +137,8 @@ CREATE TABLE IF NOT EXISTS seller_payments (
 -- Performance Indexes
 CREATE INDEX IF NOT EXISTS idx_books_active_title ON books(is_active, title);
 CREATE INDEX IF NOT EXISTS idx_books_publisher ON books(publisher);
+CREATE INDEX IF NOT EXISTS idx_books_wc_product_id ON books(wc_product_id);
+CREATE INDEX IF NOT EXISTS idx_books_isbn_gtin ON books(isbn_gtin);
 CREATE INDEX IF NOT EXISTS idx_records_seller ON monthly_records(seller_id);
 CREATE INDEX IF NOT EXISTS idx_records_date ON monthly_records(record_date DESC);
 CREATE INDEX IF NOT EXISTS idx_record_items_record ON record_items(record_id);

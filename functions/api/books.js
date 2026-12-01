@@ -33,6 +33,19 @@ function parseStockValue(val, fallback = 0) {
   return Math.round(num);
 }
 
+function parseIsbnGtin(val) {
+  const str = String(val || '').trim();
+  if (!str || str.toLowerCase() === 'yoast_seo') return '';
+  return str.slice(0, 64);
+}
+
+function parseWcProductId(val) {
+  if (val === '' || val === null || val === undefined) return null;
+  const num = Number(val);
+  if (!Number.isInteger(num) || num <= 0) return null;
+  return num;
+}
+
 async function syncPublisherDiscount(env, publisher, hasDiscountField, discountVal) {
   if (!publisher) return;
   if (hasDiscountField) {
@@ -55,7 +68,8 @@ async function syncPublisherDiscount(env, publisher, hasDiscountField, discountV
 
 const BOOK_WITH_KHATA_SELECT = `
   SELECT
-    b.id, b.title, b.publisher, b.language, b.retail_price, b.stock, b.is_active,
+    b.id, b.title, b.publisher, b.language, b.retail_price, b.stock,
+    b.isbn_gtin, b.wc_product_id, b.is_active,
     p.default_discount AS publisher_discount,
     COALESCE(kh.khata_copies, 0) AS khata_copies,
     COALESCE(kh.khata_batches, 0) AS khata_batches
@@ -186,8 +200,10 @@ export async function onRequestGet({ request, env }) {
       clauses.push('b.is_active = 1');
     }
     if (q) {
-      clauses.push('(b.title LIKE ? OR b.publisher LIKE ?)');
-      params.push(`%${q}%`, `%${q}%`);
+      clauses.push(
+        "(b.title LIKE ? OR b.publisher LIKE ? OR b.isbn_gtin LIKE ? OR CAST(COALESCE(b.wc_product_id, '') AS TEXT) LIKE ?)"
+      );
+      params.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
     }
     if (lang && VALID_LANGUAGES.has(lang)) {
       clauses.push('b.language = ?');
@@ -221,6 +237,8 @@ export async function onRequestPost({ request, env }) {
     const language = normalizeLanguage(body.language);
     const retailPrice = Math.max(0, Math.round(Number(body.retail_price) || 0));
     const stock = parseStockValue(body.stock, 0);
+    const isbnGtin = parseIsbnGtin(body.isbn_gtin);
+    const wcProductId = parseWcProductId(body.wc_product_id);
 
     if (!title) {
       return json({ error: 'Book title is required.' }, 400);
@@ -230,10 +248,10 @@ export async function onRequestPost({ request, env }) {
     await syncPublisherDiscount(env, publisher, hasDiscount, body.publisher_discount);
 
     const result = await env.DB.prepare(
-      `INSERT INTO books (title, publisher, language, retail_price, stock, is_active)
-       VALUES (?, ?, ?, ?, ?, 1)`
+      `INSERT INTO books (title, publisher, language, retail_price, stock, isbn_gtin, wc_product_id, is_active)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1)`
     )
-      .bind(title, publisher, language, retailPrice, stock)
+      .bind(title, publisher, language, retailPrice, stock, isbnGtin, wcProductId)
       .run();
 
     const book = await env.DB.prepare(
@@ -276,23 +294,31 @@ export async function onRequestPut({ request, env }) {
       return json({ error: 'Book title is required.' }, 400);
     }
 
-    const existing = await env.DB.prepare('SELECT id, stock FROM books WHERE id = ?').bind(id).first();
+    const existing = await env.DB.prepare(
+      'SELECT id, stock, isbn_gtin, wc_product_id FROM books WHERE id = ?'
+    )
+      .bind(id)
+      .first();
     if (!existing) {
       return json({ error: 'Book not found.' }, 404);
     }
 
     const hasStock = Object.prototype.hasOwnProperty.call(body, 'stock');
     const stock = hasStock ? parseStockValue(body.stock, existing.stock) : existing.stock;
+    const hasIsbn = Object.prototype.hasOwnProperty.call(body, 'isbn_gtin');
+    const isbnGtin = hasIsbn ? parseIsbnGtin(body.isbn_gtin) : existing.isbn_gtin || '';
+    const hasWcId = Object.prototype.hasOwnProperty.call(body, 'wc_product_id');
+    const wcProductId = hasWcId ? parseWcProductId(body.wc_product_id) : existing.wc_product_id;
 
     const hasDiscount = Object.prototype.hasOwnProperty.call(body, 'publisher_discount');
     await syncPublisherDiscount(env, publisher, hasDiscount, body.publisher_discount);
 
     await env.DB.prepare(
       `UPDATE books
-       SET title = ?, publisher = ?, language = ?, retail_price = ?, stock = ?, is_active = ?
+       SET title = ?, publisher = ?, language = ?, retail_price = ?, stock = ?, isbn_gtin = ?, wc_product_id = ?, is_active = ?
        WHERE id = ?`
     )
-      .bind(title, publisher, language, retailPrice, stock, isActive, id)
+      .bind(title, publisher, language, retailPrice, stock, isbnGtin, wcProductId, isActive, id)
       .run();
 
     const book = await env.DB.prepare(

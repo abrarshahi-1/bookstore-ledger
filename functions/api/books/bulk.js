@@ -44,6 +44,19 @@ function parseOptionalStock(val) {
   return Math.round(num);
 }
 
+function parseIsbnGtin(val) {
+  const str = String(val || '').trim();
+  if (!str || str.toLowerCase() === 'yoast_seo') return undefined;
+  return str.slice(0, 64);
+}
+
+function parseWcProductId(val) {
+  if (val === '' || val === null || val === undefined) return undefined;
+  const num = Number(val);
+  if (!Number.isInteger(num) || num <= 0) return undefined;
+  return num;
+}
+
 export async function onRequestPost({ request, env }) {
   try {
     const auth = await requireAdmin(request, env);
@@ -57,12 +70,17 @@ export async function onRequestPost({ request, env }) {
     }
 
     const { results: existingRows } = await env.DB.prepare(
-      'SELECT id, title, publisher FROM books'
+      'SELECT id, title, publisher, isbn_gtin, wc_product_id FROM books'
     ).all();
 
     const existingMap = new Map();
+    const existingByWcId = new Map();
+    const existingByIsbn = new Map();
     for (const row of existingRows || []) {
-      existingMap.set(makeKey(row.title, row.publisher), row.id);
+      existingMap.set(makeKey(row.title, row.publisher), row);
+      if (row.wc_product_id) existingByWcId.set(Number(row.wc_product_id), row);
+      const normIsbn = String(row.isbn_gtin || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+      if (normIsbn) existingByIsbn.set(normIsbn, row);
     }
 
     const deduped = new Map();
@@ -82,12 +100,16 @@ export async function onRequestPost({ request, env }) {
 
       const language = inferLanguage(item.language, title);
       const stock = parseOptionalStock(item.stock);
+      const isbnGtin = parseIsbnGtin(item.isbn_gtin ?? item.isbn ?? item.gtin);
+      const wcProductId = parseWcProductId(item.wc_product_id ?? item.wc_id);
       deduped.set(makeKey(title, publisher), {
         title,
         publisher,
         retail_price: retailPrice,
         language,
         stock,
+        isbn_gtin: isbnGtin,
+        wc_product_id: wcProductId,
       });
 
       if (publisher) {
@@ -124,32 +146,51 @@ export async function onRequestPost({ request, env }) {
     }
 
     for (const [key, item] of deduped.entries()) {
-      const existingId = existingMap.get(key);
-      if (existingId) {
+      const normIsbn = item.isbn_gtin
+        ? item.isbn_gtin.replace(/[^a-zA-Z0-9]/g, '').toLowerCase()
+        : '';
+      const existingRow =
+        (item.wc_product_id && existingByWcId.get(item.wc_product_id)) ||
+        (normIsbn && existingByIsbn.get(normIsbn)) ||
+        existingMap.get(key);
+      if (existingRow) {
+        const finalStock = item.stock !== undefined ? item.stock : existingRow.stock;
+        const finalIsbn = item.isbn_gtin !== undefined ? item.isbn_gtin : (existingRow.isbn_gtin || '');
+        const finalWcId =
+          item.wc_product_id !== undefined ? item.wc_product_id : existingRow.wc_product_id;
+
         if (item.stock !== undefined) {
           statements.push(
             env.DB.prepare(
               `UPDATE books
-               SET retail_price = ?, language = ?, stock = ?, is_active = 1
+               SET retail_price = ?, language = ?, stock = ?, isbn_gtin = ?, wc_product_id = ?, is_active = 1
                WHERE id = ?`
-            ).bind(item.retail_price, item.language, item.stock, existingId)
+            ).bind(item.retail_price, item.language, finalStock, finalIsbn, finalWcId, existingRow.id)
           );
         } else {
           statements.push(
             env.DB.prepare(
               `UPDATE books
-               SET retail_price = ?, language = ?, is_active = 1
+               SET retail_price = ?, language = ?, isbn_gtin = ?, wc_product_id = ?, is_active = 1
                WHERE id = ?`
-            ).bind(item.retail_price, item.language, existingId)
+            ).bind(item.retail_price, item.language, finalIsbn, finalWcId, existingRow.id)
           );
         }
         updated += 1;
       } else {
         statements.push(
           env.DB.prepare(
-            `INSERT INTO books (title, publisher, language, retail_price, stock, is_active)
-             VALUES (?, ?, ?, ?, ?, 1)`
-          ).bind(item.title, item.publisher, item.language, item.retail_price, item.stock ?? 0)
+            `INSERT INTO books (title, publisher, language, retail_price, stock, isbn_gtin, wc_product_id, is_active)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 1)`
+          ).bind(
+            item.title,
+            item.publisher,
+            item.language,
+            item.retail_price,
+            item.stock ?? 0,
+            item.isbn_gtin ?? '',
+            item.wc_product_id ?? null
+          )
         );
         inserted += 1;
       }
