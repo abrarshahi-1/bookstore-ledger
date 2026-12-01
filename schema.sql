@@ -153,6 +153,19 @@ CREATE INDEX IF NOT EXISTS idx_payments_seller ON seller_payments(seller_id);
 CREATE INDEX IF NOT EXISTS idx_payments_date ON seller_payments(payment_date DESC);
 CREATE INDEX IF NOT EXISTS idx_payments_order ON seller_payments(order_id);
 
+-- 10. WooCommerce Order Webhook Idempotency & Audit Logs
+CREATE TABLE IF NOT EXISTS wc_webhook_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  wc_order_id INTEGER NOT NULL,
+  action TEXT NOT NULL,
+  status TEXT NOT NULL,
+  items_json TEXT NOT NULL,
+  unmatched_json TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(wc_order_id, action)
+);
+CREATE INDEX IF NOT EXISTS idx_wc_logs_created ON wc_webhook_logs(created_at DESC);
+
 -- ============================================================
 -- Sample Seed Data (Sellers, Urdu/Arabic/English Books & Ledgers)
 -- ============================================================

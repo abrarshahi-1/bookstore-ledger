@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@400;500;600;700&family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261201a" />
+  <link rel="stylesheet" href="/styles.css?v=20261201b" />
 </head>
 <body>
   <!-- ==================== AUTHENTICATION SCREEN ==================== -->
@@ -1322,6 +1322,25 @@
         <button type="button" class="icon-btn" data-close-modal="wc-sync-modal" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
+        <!-- Real-Time Webhook Endpoint & Logs -->
+        <div class="card" style="background: var(--surface-subtle); margin-bottom: 14px; padding: 14px 16px;">
+          <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px;">
+            <div>
+              <strong>Real-Time Order Webhook Endpoint</strong>
+              <div class="muted" style="font-size:12px;">Paste this Delivery URL in WooCommerce &rarr; Settings &rarr; Advanced &rarr; Webhooks (Topic: <em>Order updated</em>).</div>
+            </div>
+            <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+              <code id="wc-webhook-url-text" style="background:#fff; border:1px solid var(--border); padding:5px 10px; border-radius:6px; font-size:12.5px;">https://khata.ibnularabibooks.com/api/webhooks/wc-order</code>
+              <button type="button" id="btn-copy-wc-webhook-url" class="btn btn-secondary btn-sm">Copy URL</button>
+              <button type="button" id="btn-refresh-wc-logs" class="btn btn-ghost btn-sm">Refresh Logs</button>
+            </div>
+          </div>
+          <div id="wc-webhook-logs-panel">
+            <p class="muted" style="font-size:12.5px; margin:0;">Loading recent webhook deliveries...</p>
+          </div>
+        </div>
+
+        <!-- CSV Dry-Run & Sync -->
         <div class="filter-bar" style="margin-bottom: 12px;">
           <label class="btn btn-primary btn-sm file-btn">
             Choose WooCommerce Export CSV
@@ -1344,7 +1363,7 @@
   <!-- Toast Container -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="/seller-dashboard-data.js?v=20261201a"></script>
-  <script src="/app.js?v=20261201a"></script>
+  <script src="/seller-dashboard-data.js?v=20261201b"></script>
+  <script src="/app.js?v=20261201b"></script>
 </body>
 </html>

@@ -2048,6 +2048,69 @@ function openWcSyncModal() {
     '<p class="muted">Select a WooCommerce Products Export CSV to preview matched books, stock mismatches, and unmatched items.</p>';
   document.getElementById('btn-wc-sync-apply').classList.add('hidden');
   document.getElementById('wc-sync-modal').classList.remove('hidden');
+  loadWcWebhookLogs();
+}
+
+async function loadWcWebhookLogs() {
+  const panel = document.getElementById('wc-webhook-logs-panel');
+  if (!panel) return;
+  panel.innerHTML = '<p class="muted" style="font-size:12.5px; margin:0;">Loading recent webhook deliveries...</p>';
+  try {
+    const res = await apiFetch('/api/webhooks/wc-logs');
+    const logs = res.logs || [];
+    if (!logs.length) {
+      panel.innerHTML =
+        '<p class="muted" style="font-size:12.5px; margin:0;">No WooCommerce webhook deliveries recorded yet.</p>';
+      return;
+    }
+
+    const rowsHtml = logs
+      .map((l) => {
+        const actionCls = l.action === 'deduct' ? 'badge-purchase' : 'badge-stock-ok';
+        const matchedText = l.matched_items.length
+          ? l.matched_items
+              .map((m) => `${escapeHtml(m.title)} (×${Number(m.quantity || 0)})`)
+              .join(', ')
+          : '<span class="muted">None</span>';
+        const unmatchedHtml = l.unmatched_items.length
+          ? `<div style="margin-top:3px;">${l.unmatched_items
+              .map(
+                (u) =>
+                  `<span class="badge badge-overdue" style="margin-right:4px;">Unmatched WC ID #${u.product_id || '?'}: ${escapeHtml(u.name || 'Unknown')} (×${Number(u.quantity || 0)})</span>`
+              )
+              .join('')}</div>`
+          : '';
+        return `
+          <tr>
+            <td class="num"><strong>#${l.wc_order_id}</strong></td>
+            <td><span class="badge ${actionCls}">${escapeHtml(l.action)}</span></td>
+            <td><span class="badge">${escapeHtml(l.status)}</span></td>
+            <td>${matchedText}${unmatchedHtml}</td>
+            <td class="num" style="white-space:nowrap;">${escapeHtml(l.created_at || '')}</td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    panel.innerHTML = `
+      <div class="table-responsive" style="max-height: 185px; overflow: auto; background: #fff; border: 1px solid var(--border); border-radius: 8px;">
+        <table class="ledger-table">
+          <thead>
+            <tr>
+              <th style="width:90px;">WC Order</th>
+              <th style="width:85px;">Action</th>
+              <th style="width:95px;">Status</th>
+              <th>Matched &amp; Unmatched Line Items</th>
+              <th style="width:145px;">Timestamp</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+    `;
+  } catch (err) {
+    panel.innerHTML = `<p class="text-danger" style="font-size:12.5px; margin:0;">${escapeHtml(err.message)}</p>`;
+  }
 }
 
 async function runWcSyncDryRun(file) {
@@ -4318,6 +4381,17 @@ function bindEvents() {
 
   // Catalog: CSV import, WooCommerce Sync & filters
   document.getElementById('btn-wc-sync').addEventListener('click', openWcSyncModal);
+  document.getElementById('btn-refresh-wc-logs')?.addEventListener('click', loadWcWebhookLogs);
+  document.getElementById('btn-copy-wc-webhook-url')?.addEventListener('click', async () => {
+    const urlText = document.getElementById('wc-webhook-url-text')?.textContent?.trim() || '';
+    if (!urlText) return;
+    try {
+      await navigator.clipboard.writeText(urlText);
+      showToast('Webhook URL copied to clipboard.', 'success');
+    } catch {
+      showToast('Copy failed — please copy the URL manually.', 'error');
+    }
+  });
   document.getElementById('wc-sync-file-input').addEventListener('change', async (e) => {
     const file = e.target.files[0];
     if (file) await runWcSyncDryRun(file);
