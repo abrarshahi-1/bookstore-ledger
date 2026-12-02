@@ -4699,6 +4699,29 @@ function bindEvents() {
 
   // Catalog: CSV import, WooCommerce Sync & filters
   document.getElementById('btn-wc-sync').addEventListener('click', openWcSyncModal);
+  document.getElementById('btn-pull-wc-orders')?.addEventListener('click', async () => {
+    const btn = document.getElementById('btn-pull-wc-orders');
+    if (!btn) return;
+    btn.disabled = true;
+    const orig = btn.textContent;
+    btn.textContent = 'Pulling...';
+    try {
+      const res = await apiFetch('/api/webhooks/wc-pull', {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      showToast(
+        `Checked ${res.fetched} recent WC order(s): ${res.applied} synced, ${res.duplicates} already processed, ${res.ignored} skipped.`,
+        'success'
+      );
+      await Promise.all([loadWcWebhookLogs(), loadBooks()]);
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  });
   document.getElementById('btn-wc-push-preview')?.addEventListener('click', () => openWcPushPreview(false));
   document.getElementById('wc-push-panel')?.addEventListener('click', (e) => {
     const filterBtn = e.target.closest('[data-wc-push-filter]');
