@@ -31,10 +31,11 @@ export async function onRequestPost({ request, env }) {
 
     const basicAuth = btoa(`${key}:${secret}`);
     const wcRes = await fetch(
-      `${storeUrl}/wp-json/wc/v3/orders?per_page=20&orderby=date&order=desc`,
+      `${storeUrl}/wp-json/wc/v3/orders?per_page=15&orderby=date&order=desc`,
       {
         headers: {
           Accept: 'application/json',
+          'User-Agent': 'KitabKhata-Sync/1.0',
           Authorization: `Basic ${basicAuth}`,
         },
       }
@@ -65,17 +66,22 @@ export async function onRequestPost({ request, env }) {
     let applied = 0;
     let duplicates = 0;
     let ignored = 0;
+    const errors = [];
 
     for (const order of orders) {
-      const res = await processWooOrderEvent(env.DB, order, {
-        deliveryId: '',
-        topic: 'rest_api_pull',
-        logIgnored: false,
-        logDuplicates: false,
-      });
-      if (res.duplicate) duplicates++;
-      else if (res.ignored) ignored++;
-      else applied++;
+      try {
+        const res = await processWooOrderEvent(env.DB, order, {
+          deliveryId: '',
+          topic: 'rest_api_pull',
+          logIgnored: false,
+          logDuplicates: false,
+        });
+        if (res.duplicate) duplicates++;
+        else if (res.ignored) ignored++;
+        else applied++;
+      } catch (ordErr) {
+        errors.push({ wc_order_id: order?.id || 0, message: ordErr.message });
+      }
     }
 
     return json({
@@ -84,8 +90,12 @@ export async function onRequestPost({ request, env }) {
       applied,
       duplicates,
       ignored,
+      errors,
     });
   } catch (err) {
-    return json({ error: 'Failed to pull recent WooCommerce orders', details: err.message }, 500);
+    return json(
+      { error: `Failed to pull recent WooCommerce orders: ${err.message}`, details: err.message },
+      500
+    );
   }
 }

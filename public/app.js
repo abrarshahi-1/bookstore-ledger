@@ -143,7 +143,8 @@ async function apiFetch(url, options = {}) {
     handleSessionExpired();
   }
   if (!res.ok) {
-    throw new Error(data.error || `Request failed (${res.status})`);
+    const msg = data.error || `Request failed (${res.status})`;
+    throw new Error(data.details && !msg.includes(data.details) ? `${msg}: ${data.details}` : msg);
   }
   return data;
 }
