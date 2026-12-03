@@ -1,5 +1,10 @@
 import { ensureBookStockSchema, json, requireAdmin } from '../../../lib/auth.js';
-import { processWooOrderEvent } from '../../../lib/wc-orders.js';
+import {
+  DEDUCT_STATUSES,
+  RESTORE_STATUSES,
+  fetchCandidateBooksForItems,
+  processWooOrderEvent,
+} from '../../../lib/wc-orders.js';
 
 function normalizeStoreUrl(raw) {
   let url = String(raw || '').trim().replace(/\/+$/, '');
@@ -31,7 +36,7 @@ export async function onRequestPost({ request, env }) {
 
     const basicAuth = btoa(`${key}:${secret}`);
     const wcRes = await fetch(
-      `${storeUrl}/wp-json/wc/v3/orders?per_page=15&orderby=date&order=desc`,
+      `${storeUrl}/wp-json/wc/v3/orders?per_page=15&orderby=date&order=desc&_fields=id,status,line_items`,
       {
         headers: {
           Accept: 'application/json',
@@ -63,6 +68,48 @@ export async function onRequestPost({ request, env }) {
       );
     }
 
+    // Batch-check existing locks in 1 query to avoid per-order D1 reads on free tier
+    const orderIds = orders
+      .map((o) => Number(o?.id || 0))
+      .filter((id) => Number.isInteger(id) && id > 0);
+    const locksMap = new Map();
+    if (orderIds.length) {
+      const placeholders = orderIds.map(() => '?').join(', ');
+      const { results: lockRows } = await env.DB.prepare(
+        `SELECT wc_order_id, action FROM wc_webhook_logs WHERE wc_order_id IN (${placeholders})`
+      )
+        .bind(...orderIds)
+        .all();
+      for (const r of lockRows || []) {
+        const oid = Number(r.wc_order_id);
+        if (!locksMap.has(oid)) locksMap.set(oid, new Set());
+        locksMap.get(oid).add(r.action);
+      }
+    }
+
+    // Only load books for orders that actually need processing
+    const pendingLineItems = [];
+    for (const order of orders) {
+      const oid = Number(order?.id || 0);
+      const st = String(order?.status || '').trim().toLowerCase().replace(/^wc-/, '');
+      const action = DEDUCT_STATUSES.has(st)
+        ? 'deduct'
+        : RESTORE_STATUSES.has(st)
+          ? 'restore'
+          : '';
+      if (!action) continue;
+      const locks = locksMap.get(oid) || new Set();
+      if (locks.has(action)) continue;
+      if (action === 'restore' && !locks.has('deduct')) continue;
+      if (Array.isArray(order?.line_items)) {
+        pendingLineItems.push(...order.line_items);
+      }
+    }
+
+    const preloadedBooks = pendingLineItems.length
+      ? await fetchCandidateBooksForItems(env.DB, pendingLineItems)
+      : [];
+
     let applied = 0;
     let duplicates = 0;
     let ignored = 0;
@@ -75,6 +122,8 @@ export async function onRequestPost({ request, env }) {
           topic: 'rest_api_pull',
           logIgnored: false,
           logDuplicates: false,
+          preloadedLocks: locksMap,
+          preloadedBooks,
         });
         if (res.duplicate) duplicates++;
         else if (res.ignored) ignored++;
