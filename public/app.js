@@ -894,7 +894,7 @@ function renderDashboard() {
         const bal = Number(s.balance_due || 0);
         const credit = Number(s.unused_credits || 0);
         const badgeHtml = s.over_credit_limit
-          ? '<span class="badge badge-overdue">Over Limit</span>'
+          ? '<span class="badge badge-overdue">&#9888; Over Limit</span>'
           : bal > 0
             ? '<span class="badge badge-due">Due</span>'
             : credit > 0
@@ -908,14 +908,19 @@ function renderDashboard() {
               <div class="dash-row-title">
                 <span>${escapeHtml(s.name)}</span>
                 ${s.urdu_name ? `<span class="font-urdu muted" dir="rtl">${escapeHtml(s.urdu_name)}</span>` : ''}
-                ${badgeHtml}
               </div>
-              <div class="dash-row-sub">${escapeHtml(s.city || 'No city')} • Balance: <strong class="num ${amountCls}">${amountStr}</strong></div>
+              <div class="dash-row-sub">${escapeHtml(s.city || 'No city')}</div>
             </div>
-            <div class="dash-row-actions">
-              <button type="button" class="btn btn-ghost btn-sm" data-dash-open-account="${s.id}">Seller Account</button>
-              <button type="button" class="btn btn-ghost btn-sm" data-dash-view-ledger="${s.id}">View Ledger</button>
-              <button type="button" class="btn btn-secondary btn-sm" data-dash-settle-seller="${s.id}">Settle / Record</button>
+            <div class="dash-seller-right">
+              <div class="dash-seller-balance-wrap">
+                ${badgeHtml}
+                <div class="dash-seller-balance num ${amountCls}">${amountStr}</div>
+              </div>
+              <div class="dash-row-actions">
+                <button type="button" class="btn btn-ghost btn-sm" data-dash-open-account="${s.id}">Seller Account</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-dash-view-ledger="${s.id}">View Ledger</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-dash-settle-seller="${s.id}">Settle / Record</button>
+              </div>
             </div>
           </div>
         `;
