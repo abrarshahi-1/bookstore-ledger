@@ -244,7 +244,10 @@ export async function onRequestPost({ request, env }) {
     const language = normalizeLanguage(body.language);
     const retailPrice = Math.max(0, Math.round(Number(body.retail_price) || 0));
     const stock = parseStockValue(body.stock, 0);
-    const weightGrams = parseWeightGrams(body.weight_grams, 0);
+    const weightGrams =
+      body.weight_kg !== undefined && body.weight_kg !== null && body.weight_kg !== ''
+        ? parseWeightGrams(Number(body.weight_kg) * 1000, 0)
+        : parseWeightGrams(body.weight_grams, 0);
     const isbnGtin = parseIsbnGtin(body.isbn_gtin);
     const wcProductId = parseWcProductId(body.wc_product_id);
 
@@ -313,10 +316,13 @@ export async function onRequestPut({ request, env }) {
 
     const hasStock = Object.prototype.hasOwnProperty.call(body, 'stock');
     const stock = hasStock ? parseStockValue(body.stock, existing.stock) : existing.stock;
+    const hasWeightKg = Object.prototype.hasOwnProperty.call(body, 'weight_kg');
     const hasWeight = Object.prototype.hasOwnProperty.call(body, 'weight_grams');
-    const weightGrams = hasWeight
-      ? parseWeightGrams(body.weight_grams, existing.weight_grams || 0)
-      : Number(existing.weight_grams || 0);
+    const weightGrams = hasWeightKg
+      ? parseWeightGrams(Number(body.weight_kg) * 1000, existing.weight_grams || 0)
+      : hasWeight
+        ? parseWeightGrams(body.weight_grams, existing.weight_grams || 0)
+        : Number(existing.weight_grams || 0);
     const hasIsbn = Object.prototype.hasOwnProperty.call(body, 'isbn_gtin');
     const isbnGtin = hasIsbn ? parseIsbnGtin(body.isbn_gtin) : existing.isbn_gtin || '';
     const hasWcId = Object.prototype.hasOwnProperty.call(body, 'wc_product_id');

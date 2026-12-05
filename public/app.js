@@ -1713,7 +1713,7 @@ function renderCatalogTable() {
       const titleFmt = getTextFormatting(book.title, book.language);
       const pubFmt = getTextFormatting(book.publisher, book.language);
       const stockNum = Number(book.stock || 0);
-      const weightGrams = Math.max(0, Math.round(Number(book.weight_grams || 0)));
+      const weightKg = Math.max(0, Number(book.weight_grams || 0)) / 1000;
       const khataNum = Number(book.khata_copies || 0);
       const isbnVal = book.isbn_gtin || '';
       const wcIdVal = book.wc_product_id ? Number(book.wc_product_id) : '';
@@ -1763,7 +1763,7 @@ function renderCatalogTable() {
               <input type="number" class="control control-inline control-num" style="width: 80px;" step="1" data-edit-field="stock" value="${stockNum}" />
             </td>
             <td class="text-right">
-              <input type="number" class="control control-inline control-num" style="width: 78px;" min="0" step="1" data-edit-field="weight_grams" value="${weightGrams}" />
+              <input type="number" class="control control-inline control-num" style="width: 78px;" min="0" step="0.01" data-edit-field="weight_kg" value="${weightKg > 0 ? weightKg.toFixed(2) : 0}" />
             </td>
             <td class="num-cell">
               <button type="button" class="khata-count-btn ${khataNum === 0 ? 'is-zero' : ''}" data-book-history="${book.id}" title="View Seller Khata records for this book">${khataNum}</button>
@@ -1796,7 +1796,7 @@ function renderCatalogTable() {
           </td>
           <td><span class="badge badge-${book.language}">${book.language.toUpperCase()}</span></td>
           <td class="num-cell"><span class="badge ${stockCls}">${stockNum}</span></td>
-          <td class="num-cell">${weightGrams > 0 ? `${weightGrams} g` : '<span class="muted">—</span>'}</td>
+          <td class="num-cell">${weightKg > 0 ? `${weightKg.toFixed(2)} kg` : '<span class="muted">—</span>'}</td>
           <td class="num-cell">
             <button type="button" class="khata-count-btn ${khataNum === 0 ? 'is-zero' : ''}" data-book-history="${book.id}" title="View Seller Khata records for this book">${khataNum} ${khataNum === 1 ? 'copy' : 'copies'}</button>
           </td>
@@ -4816,7 +4816,7 @@ function bindEvents() {
       language: document.getElementById('new-book-language').value,
       retail_price: Number(document.getElementById('new-book-price').value),
       stock: Number(document.getElementById('new-book-stock').value) || 0,
-      weight_grams: Math.max(0, Math.round(Number(document.getElementById('new-book-weight').value) || 0)),
+      weight_kg: Math.max(0, Number(document.getElementById('new-book-weight').value) || 0),
       isbn_gtin: document.getElementById('new-book-isbn').value.trim(),
       wc_product_id: wcIdRaw ? Number(wcIdRaw) : null,
     };
@@ -5016,7 +5016,7 @@ function bindEvents() {
         wc_product_id: rawWcId ? Number(rawWcId) : null,
         language: tr.querySelector('[data-edit-field="language"]').value,
         stock: Number(tr.querySelector('[data-edit-field="stock"]').value) || 0,
-        weight_grams: Math.max(0, Math.round(Number(tr.querySelector('[data-edit-field="weight_grams"]').value) || 0)),
+        weight_kg: Math.max(0, Number(tr.querySelector('[data-edit-field="weight_kg"]').value) || 0),
         retail_price: Number(tr.querySelector('[data-edit-field="retail_price"]').value),
       };
       if (publisher) {
