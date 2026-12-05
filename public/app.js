@@ -3034,6 +3034,15 @@ function highlightOrderAutocomplete(nextIndex) {
   });
 }
 
+function calculateTieredDeliveryCharges(billableWeightKg, firstKgRate = 290, nextKgRate = 120) {
+  const w = Math.max(0, Number(billableWeightKg) || 0);
+  if (w <= 0) return 0;
+  const first = Math.max(0, Number(firstKgRate) || 0);
+  const next = Math.max(0, Number(nextKgRate) || 0);
+  if (w <= 1) return Math.round(first);
+  return Math.round(first + (w - 1) * next);
+}
+
 function getDraftDeliveryMetrics() {
   let totalQty = 0;
   let booksSubtotal = 0;
@@ -3046,7 +3055,8 @@ function getDraftDeliveryMetrics() {
 
   const computedWeightKg = Math.round((computedWeightGrams / 1000) * 1000) / 1000;
   const weightInput = document.getElementById('order-total-weight');
-  const rateInput = document.getElementById('order-rate-per-kg');
+  const firstRateInput = document.getElementById('order-rate-first-kg');
+  const nextRateInput = document.getElementById('order-rate-next-kg');
   const deliveryInput = document.getElementById('order-delivery-charges');
   const ceilCheck = document.getElementById('order-ceil-weight');
 
@@ -3059,9 +3069,10 @@ function getDraftDeliveryMetrics() {
 
   const useCeil = Boolean(ceilCheck && ceilCheck.checked);
   const billableWeightKg = useCeil ? Math.ceil(totalWeightKg) : totalWeightKg;
-  const ratePerKg = rateInput ? Math.max(0, Number(rateInput.value) || 0) : 0;
+  const firstKgRate = firstRateInput && firstRateInput.value !== '' ? Math.max(0, Number(firstRateInput.value) || 0) : 290;
+  const nextKgRate = nextRateInput && nextRateInput.value !== '' ? Math.max(0, Number(nextRateInput.value) || 0) : 120;
 
-  let deliveryCharges = Math.round(billableWeightKg * ratePerKg);
+  let deliveryCharges = calculateTieredDeliveryCharges(billableWeightKg, firstKgRate, nextKgRate);
   if (state.orders.deliveryManual && deliveryInput) {
     deliveryCharges = Math.max(0, Math.round(Number(deliveryInput.value) || 0));
   } else if (deliveryInput) {
@@ -3075,7 +3086,9 @@ function getDraftDeliveryMetrics() {
     totalWeightKg,
     billableWeightKg,
     useCeil,
-    ratePerKg,
+    firstKgRate,
+    nextKgRate,
+    ratePerKg: nextKgRate,
     deliveryCharges,
     grandTotal: booksSubtotal + deliveryCharges,
   };
@@ -3089,7 +3102,14 @@ function updateOrderDraftTotals() {
   const formulaEl = document.getElementById('order-delivery-formula');
   if (formulaEl) {
     const wtLabel = m.useCeil ? `${m.billableWeightKg} kg (ceil)` : `${m.totalWeightKg.toFixed(2)} kg`;
-    formulaEl.textContent = `${wtLabel} × Rs ${m.ratePerKg.toLocaleString('en-PK')}/kg`;
+    if (m.billableWeightKg <= 0) {
+      formulaEl.textContent = '0.00 kg';
+    } else if (m.billableWeightKg <= 1) {
+      formulaEl.textContent = `${wtLabel} (1st kg: Rs ${m.firstKgRate.toLocaleString('en-PK')})`;
+    } else {
+      const extraLabel = m.useCeil ? String(m.billableWeightKg - 1) : (m.billableWeightKg - 1).toFixed(2);
+      formulaEl.textContent = `Rs ${m.firstKgRate.toLocaleString('en-PK')} (1st kg) + ${extraLabel} kg × Rs ${m.nextKgRate.toLocaleString('en-PK')}`;
+    }
   }
   const delDispEl = document.getElementById('order-delivery-display');
   if (delDispEl) delDispEl.textContent = formatRs(m.deliveryCharges);
@@ -3193,8 +3213,10 @@ async function submitPurchaseOrder() {
     state.orders.deliveryManual = false;
     document.getElementById('order-invoice-no').value = suggestInvoiceNo();
     document.getElementById('order-notes').value = '';
-    const rateEl = document.getElementById('order-rate-per-kg');
-    if (rateEl) rateEl.value = '0';
+    const firstRateEl = document.getElementById('order-rate-first-kg');
+    if (firstRateEl) firstRateEl.value = '290';
+    const nextRateEl = document.getElementById('order-rate-next-kg');
+    if (nextRateEl) nextRateEl.value = '120';
     const ceilEl = document.getElementById('order-ceil-weight');
     if (ceilEl) ceilEl.checked = false;
     renderOrderDraftTable();
@@ -3384,7 +3406,7 @@ async function openOrderDetailModal(orderId) {
             ${
               orderDelivery > 0 || orderWeightKg > 0
                 ? `<tr>
-                    <td colspan="6" class="text-right muted">Delivery Charges (${orderWeightKg.toFixed(2)} kg &times; Rs ${orderRateKg.toLocaleString('en-PK')}/kg)</td>
+                    <td colspan="6" class="text-right muted">Delivery Charges (${orderWeightKg.toFixed(2)} kg)</td>
                     <td class="num-cell"><strong>${formatRs(orderDelivery)}</strong></td>
                   </tr>`
                 : ''
@@ -4522,7 +4544,7 @@ function printPurchaseOrder(orderData) {
         ${
           deliveryCharges > 0 || totalWeightKg > 0
             ? `<tr>
-                <td colspan="6" style="text-align: right;">Delivery Charges (${totalWeightKg.toFixed(2)} kg &times; Rs ${ratePerKg.toLocaleString('en-PK')}/kg)</td>
+                <td colspan="6" style="text-align: right;">Delivery Charges (${totalWeightKg.toFixed(2)} kg)</td>
                 <td class="num">${formatRs(deliveryCharges)}</td>
               </tr>`
             : ''
@@ -5174,8 +5196,10 @@ function bindEvents() {
     state.orders.draftItems = [];
     state.orders.weightManual = false;
     state.orders.deliveryManual = false;
-    const rateEl = document.getElementById('order-rate-per-kg');
-    if (rateEl) rateEl.value = '0';
+    const firstRateEl = document.getElementById('order-rate-first-kg');
+    if (firstRateEl) firstRateEl.value = '290';
+    const nextRateEl = document.getElementById('order-rate-next-kg');
+    if (nextRateEl) nextRateEl.value = '120';
     const ceilEl = document.getElementById('order-ceil-weight');
     if (ceilEl) ceilEl.checked = false;
     renderOrderDraftTable();
@@ -5188,7 +5212,11 @@ function bindEvents() {
     state.orders.weightManual = false;
     updateOrderDraftTotals();
   });
-  document.getElementById('order-rate-per-kg')?.addEventListener('input', () => {
+  document.getElementById('order-rate-first-kg')?.addEventListener('input', () => {
+    state.orders.deliveryManual = false;
+    updateOrderDraftTotals();
+  });
+  document.getElementById('order-rate-next-kg')?.addEventListener('input', () => {
     state.orders.deliveryManual = false;
     updateOrderDraftTotals();
   });

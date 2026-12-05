@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@400;500;600;700&family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261205e" />
+  <link rel="stylesheet" href="/styles.css?v=20261205f" />
 </head>
 <body>
   <!-- ==================== AUTHENTICATION SCREEN ==================== -->
@@ -680,14 +680,18 @@
                 </div>
               </div>
               <div class="field">
-                <label for="order-rate-per-kg">Delivery Rate (Rs / kg)</label>
-                <input type="number" id="order-rate-per-kg" class="control control-num" min="0" step="1" value="0" placeholder="e.g. 150" />
+                <label for="order-rate-first-kg">First kg Rate (Rs)</label>
+                <input type="number" id="order-rate-first-kg" class="control control-num" min="0" step="1" value="290" placeholder="290" />
+              </div>
+              <div class="field">
+                <label for="order-rate-next-kg">Next kg Rate (Rs / kg)</label>
+                <input type="number" id="order-rate-next-kg" class="control control-num" min="0" step="1" value="120" placeholder="120" />
               </div>
               <div class="field">
                 <label for="order-delivery-charges">Delivery Charges (Rs)</label>
                 <div class="input-group">
                   <input type="number" id="order-delivery-charges" class="control control-num" min="0" step="1" value="0" />
-                  <button type="button" id="btn-order-delivery-auto" class="btn btn-ghost btn-sm" title="Recalculate from Weight × Rate/kg">Auto</button>
+                  <button type="button" id="btn-order-delivery-auto" class="btn btn-ghost btn-sm" title="Recalculate from tiered weight rates">Auto</button>
                 </div>
               </div>
               <div class="field" style="justify-content: flex-end;">
@@ -1421,7 +1425,7 @@
   <!-- Toast Container -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="/seller-dashboard-data.js?v=20261205e"></script>
-  <script src="/app.js?v=20261205e"></script>
+  <script src="/seller-dashboard-data.js?v=20261205f"></script>
+  <script src="/app.js?v=20261205f"></script>
 </body>
 </html>

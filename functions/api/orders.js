@@ -355,9 +355,15 @@ export async function onRequestPost({ request, env }) {
 
     const rawRate = Number(body.rate_per_kg);
     const ratePerKg =
-      Number.isFinite(rawRate) && rawRate >= 0 ? Math.round(rawRate * 100) / 100 : 0;
+      Number.isFinite(rawRate) && rawRate > 0 ? Math.round(rawRate * 100) / 100 : 120;
 
     const rawDelivery = Number(body.delivery_charges);
+    const computedTieredDelivery =
+      totalWeightKg <= 0
+        ? 0
+        : totalWeightKg <= 1
+          ? 290
+          : Math.round(290 + (totalWeightKg - 1) * ratePerKg);
     const deliveryCharges =
       body.delivery_charges !== undefined &&
       body.delivery_charges !== null &&
@@ -365,7 +371,7 @@ export async function onRequestPost({ request, env }) {
       Number.isFinite(rawDelivery) &&
       rawDelivery >= 0
         ? Math.round(rawDelivery)
-        : Math.round(totalWeightKg * ratePerKg);
+        : computedTieredDelivery;
 
     const booksSubtotal = computedItems.reduce((sum, item) => sum + item.line_total, 0);
     const grandTotal = booksSubtotal + deliveryCharges;
