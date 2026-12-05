@@ -706,7 +706,7 @@ input[type='number'] {
 /* Seller Summary Grid */
 .summary-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
   gap: 14px;
   margin-bottom: 16px;
 }
@@ -718,6 +718,7 @@ input[type='number'] {
   padding: 16px;
   box-shadow: var(--shadow);
   cursor: pointer;
+  overflow: hidden;
   transition: border-color 0.15s, transform 0.12s;
 }
 
@@ -733,18 +734,26 @@ input[type='number'] {
 
 .summary-card-head {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 8px;
+  gap: 8px 12px;
   margin-bottom: 12px;
+}
+
+.summary-card-head > div:first-child {
+  flex: 1 1 160px;
+  min-width: 0;
 }
 
 .summary-card-badges {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
+  align-items: center;
   gap: 5px;
-  flex-shrink: 0;
+  max-width: 100%;
+  flex-shrink: 1;
 }
 
 .badge-period {
