@@ -46,6 +46,7 @@ async function fetchSingleOrder(db, orderId) {
     .prepare(
       `SELECT
          po.id, po.invoice_no, po.seller_id, po.order_date, po.due_date, po.status,
+         po.total_weight_kg, po.rate_per_kg, po.delivery_charges,
          po.grand_total, po.notes, po.linked_record_id, po.created_at,
          s.name AS seller_name, s.urdu_name AS seller_urdu_name,
          s.city AS seller_city, s.phone AS seller_phone,
@@ -65,7 +66,7 @@ async function fetchSingleOrder(db, orderId) {
         `SELECT
            poi.id, poi.order_id, poi.book_id, poi.quantity,
            poi.unit_price, poi.discount_percent, poi.discounted_price, poi.line_total,
-           b.title, b.publisher, b.language, b.stock
+           b.title, b.publisher, b.language, b.stock, b.weight_grams
          FROM purchase_order_items poi
          JOIN books b ON b.id = poi.book_id
          WHERE poi.order_id = ?
@@ -148,6 +149,7 @@ export async function onRequestGet({ request, env }) {
       env.DB.prepare(
         `SELECT
            po.id, po.invoice_no, po.seller_id, po.order_date, po.due_date, po.status,
+           po.total_weight_kg, po.rate_per_kg, po.delivery_charges,
            po.grand_total, po.notes, po.linked_record_id, po.created_at,
            s.name AS seller_name, s.urdu_name AS seller_urdu_name, s.city AS seller_city,
            COALESCE(agg.total_quantity, 0) AS total_quantity,
@@ -287,7 +289,7 @@ export async function onRequestPost({ request, env }) {
     const bookIds = Array.from(qtyByBook.keys());
     const placeholders = bookIds.map(() => '?').join(', ');
     const { results: bookRows } = await env.DB.prepare(
-      `SELECT id, title, publisher, retail_price, stock, is_active
+      `SELECT id, title, publisher, retail_price, stock, weight_grams, is_active
        FROM books
        WHERE id IN (${placeholders})`
     )
@@ -296,6 +298,7 @@ export async function onRequestPost({ request, env }) {
 
     const bookMap = new Map((bookRows || []).map((b) => [Number(b.id), b]));
     const computedItems = [];
+    let computedWeightGrams = 0;
 
     for (const [bookId, quantity] of qtyByBook.entries()) {
       const book = bookMap.get(bookId);
@@ -328,6 +331,7 @@ export async function onRequestPost({ request, env }) {
       const unitPrice = Math.max(0, Math.round(Number(book.retail_price) || 0));
       const discountedPrice = Math.round(unitPrice * (1 - discountPercent / 100));
       const lineTotal = discountedPrice * quantity;
+      computedWeightGrams += Math.max(0, Number(book.weight_grams || 0)) * quantity;
       computedItems.push({
         book_id: bookId,
         quantity,
@@ -338,13 +342,49 @@ export async function onRequestPost({ request, env }) {
       });
     }
 
-    const grandTotal = computedItems.reduce((sum, item) => sum + item.line_total, 0);
+    const computedWeightKg = Math.round((computedWeightGrams / 1000) * 1000) / 1000;
+    const rawWeightKg = Number(body.total_weight_kg);
+    const totalWeightKg =
+      body.total_weight_kg !== undefined &&
+      body.total_weight_kg !== null &&
+      body.total_weight_kg !== '' &&
+      Number.isFinite(rawWeightKg) &&
+      rawWeightKg >= 0
+        ? Math.round(rawWeightKg * 1000) / 1000
+        : computedWeightKg;
+
+    const rawRate = Number(body.rate_per_kg);
+    const ratePerKg =
+      Number.isFinite(rawRate) && rawRate >= 0 ? Math.round(rawRate * 100) / 100 : 0;
+
+    const rawDelivery = Number(body.delivery_charges);
+    const deliveryCharges =
+      body.delivery_charges !== undefined &&
+      body.delivery_charges !== null &&
+      body.delivery_charges !== '' &&
+      Number.isFinite(rawDelivery) &&
+      rawDelivery >= 0
+        ? Math.round(rawDelivery)
+        : Math.round(totalWeightKg * ratePerKg);
+
+    const booksSubtotal = computedItems.reduce((sum, item) => sum + item.line_total, 0);
+    const grandTotal = booksSubtotal + deliveryCharges;
 
     const insertOrder = await env.DB.prepare(
-      `INSERT INTO purchase_orders (invoice_no, seller_id, order_date, due_date, status, grand_total, notes)
-       VALUES (?, ?, ?, ?, 'Pending', ?, ?)`
+      `INSERT INTO purchase_orders (invoice_no, seller_id, order_date, due_date, status, total_weight_kg, rate_per_kg, delivery_charges, grand_total, notes)
+       VALUES (?, ?, ?, ?, 'Pending', ?, ?, ?, ?, ?)`
     )
-      .bind(invoiceNo, sellerId, orderDate, dueDate, grandTotal, notes)
+      .bind(
+        invoiceNo,
+        sellerId,
+        orderDate,
+        dueDate,
+        totalWeightKg,
+        ratePerKg,
+        deliveryCharges,
+        grandTotal,
+        notes
+      )
       .run();
 
     const orderId = insertOrder.meta.last_row_id;

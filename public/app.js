@@ -40,6 +40,8 @@ const state = {
     activeDetail: null,
     acMatches: [],
     acIndex: -1,
+    weightManual: false,
+    deliveryManual: false,
   },
   account: {
     selectedSellerId: null,
@@ -1702,7 +1704,7 @@ function renderCatalogTable() {
 
   if (!filtered.length) {
     tbody.innerHTML =
-      `<tr class="empty-row"><td colspan="11">No books match your search criteria.</td></tr>`;
+      `<tr class="empty-row"><td colspan="12">No books match your search criteria.</td></tr>`;
     return;
   }
 
@@ -1711,6 +1713,7 @@ function renderCatalogTable() {
       const titleFmt = getTextFormatting(book.title, book.language);
       const pubFmt = getTextFormatting(book.publisher, book.language);
       const stockNum = Number(book.stock || 0);
+      const weightGrams = Math.max(0, Math.round(Number(book.weight_grams || 0)));
       const khataNum = Number(book.khata_copies || 0);
       const isbnVal = book.isbn_gtin || '';
       const wcIdVal = book.wc_product_id ? Number(book.wc_product_id) : '';
@@ -1759,6 +1762,9 @@ function renderCatalogTable() {
             <td class="text-right">
               <input type="number" class="control control-inline control-num" style="width: 80px;" step="1" data-edit-field="stock" value="${stockNum}" />
             </td>
+            <td class="text-right">
+              <input type="number" class="control control-inline control-num" style="width: 78px;" min="0" step="1" data-edit-field="weight_grams" value="${weightGrams}" />
+            </td>
             <td class="num-cell">
               <button type="button" class="khata-count-btn ${khataNum === 0 ? 'is-zero' : ''}" data-book-history="${book.id}" title="View Seller Khata records for this book">${khataNum}</button>
             </td>
@@ -1790,6 +1796,7 @@ function renderCatalogTable() {
           </td>
           <td><span class="badge badge-${book.language}">${book.language.toUpperCase()}</span></td>
           <td class="num-cell"><span class="badge ${stockCls}">${stockNum}</span></td>
+          <td class="num-cell">${weightGrams > 0 ? `${weightGrams} g` : '<span class="muted">—</span>'}</td>
           <td class="num-cell">
             <button type="button" class="khata-count-btn ${khataNum === 0 ? 'is-zero' : ''}" data-book-history="${book.id}" title="View Seller Khata records for this book">${khataNum} ${khataNum === 1 ? 'copy' : 'copies'}</button>
           </td>
@@ -2944,6 +2951,7 @@ function addBookToPurchaseOrder(book, quantity = 1) {
       title: book.title,
       language: book.language || 'ur',
       stock: Number(book.stock || 0),
+      weight_grams: Math.max(0, Math.round(Number(book.weight_grams || 0))),
       quantity: qty,
       unit_price: unitPrice,
       discount_percent: discount,
@@ -3026,15 +3034,66 @@ function highlightOrderAutocomplete(nextIndex) {
   });
 }
 
-function updateOrderDraftTotals() {
+function getDraftDeliveryMetrics() {
   let totalQty = 0;
-  let grandTotal = 0;
+  let booksSubtotal = 0;
+  let computedWeightGrams = 0;
   for (const r of state.orders.draftItems) {
     totalQty += r.quantity;
-    grandTotal += r.line_total;
+    booksSubtotal += r.line_total;
+    computedWeightGrams += Math.max(0, Number(r.weight_grams || 0)) * r.quantity;
   }
-  document.getElementById('order-total-qty').textContent = totalQty.toLocaleString('en-PK');
-  document.getElementById('order-grand-total').textContent = formatRs(grandTotal);
+
+  const computedWeightKg = Math.round((computedWeightGrams / 1000) * 1000) / 1000;
+  const weightInput = document.getElementById('order-total-weight');
+  const rateInput = document.getElementById('order-rate-per-kg');
+  const deliveryInput = document.getElementById('order-delivery-charges');
+  const ceilCheck = document.getElementById('order-ceil-weight');
+
+  let totalWeightKg = computedWeightKg;
+  if (state.orders.weightManual && weightInput) {
+    totalWeightKg = Math.max(0, Number(weightInput.value) || 0);
+  } else if (weightInput) {
+    weightInput.value = computedWeightKg > 0 ? computedWeightKg.toFixed(2) : '0';
+  }
+
+  const useCeil = Boolean(ceilCheck && ceilCheck.checked);
+  const billableWeightKg = useCeil ? Math.ceil(totalWeightKg) : totalWeightKg;
+  const ratePerKg = rateInput ? Math.max(0, Number(rateInput.value) || 0) : 0;
+
+  let deliveryCharges = Math.round(billableWeightKg * ratePerKg);
+  if (state.orders.deliveryManual && deliveryInput) {
+    deliveryCharges = Math.max(0, Math.round(Number(deliveryInput.value) || 0));
+  } else if (deliveryInput) {
+    deliveryInput.value = String(deliveryCharges);
+  }
+
+  return {
+    totalQty,
+    booksSubtotal,
+    computedWeightKg,
+    totalWeightKg,
+    billableWeightKg,
+    useCeil,
+    ratePerKg,
+    deliveryCharges,
+    grandTotal: booksSubtotal + deliveryCharges,
+  };
+}
+
+function updateOrderDraftTotals() {
+  const m = getDraftDeliveryMetrics();
+  document.getElementById('order-total-qty').textContent = m.totalQty.toLocaleString('en-PK');
+  const subEl = document.getElementById('order-books-subtotal');
+  if (subEl) subEl.textContent = formatRs(m.booksSubtotal);
+  const formulaEl = document.getElementById('order-delivery-formula');
+  if (formulaEl) {
+    const wtLabel = m.useCeil ? `${m.billableWeightKg} kg (ceil)` : `${m.totalWeightKg.toFixed(2)} kg`;
+    formulaEl.textContent = `${wtLabel} × Rs ${m.ratePerKg.toLocaleString('en-PK')}/kg`;
+  }
+  const delDispEl = document.getElementById('order-delivery-display');
+  if (delDispEl) delDispEl.textContent = formatRs(m.deliveryCharges);
+  document.getElementById('order-grand-total').textContent = formatRs(m.grandTotal);
   updateOrderDraftIndicators();
 }
 
@@ -3059,10 +3118,19 @@ function renderOrderDraftTable() {
         item.stock > 0 ? 'badge-stock-ok' : item.stock < 0 ? 'badge-stock-low' : 'badge-stock-zero';
       const maxQty = getMaxSellerOrderQty(item.stock);
       const maxAttr = `max="${maxQty}" title="Max 50% of stock (${maxQty} copies)"`;
+      const unitKg = Math.max(0, Number(item.weight_grams || 0)) / 1000;
+      const lineKg = unitKg * item.quantity;
+      const weightHtml =
+        unitKg > 0
+          ? `<div class="order-weight-sub">${unitKg.toFixed(2)} kg &times; ${item.quantity} = <strong>${lineKg.toFixed(2)} kg</strong></div>`
+          : '';
       return `
         <tr data-order-book-id="${item.book_id}">
           <td class="col-num">${idx + 1}</td>
-          <td dir="${titleFmt.dir}" class="${titleFmt.cls}"><strong>${escapeHtml(item.title)}</strong></td>
+          <td dir="${titleFmt.dir}" class="${titleFmt.cls}">
+            <strong>${escapeHtml(item.title)}</strong>
+            ${weightHtml}
+          </td>
           <td class="num-cell"><span class="badge ${stockCls}">${item.stock}</span></td>
           <td class="text-right">
             <input type="number" class="control control-inline control-num" style="width: 76px;" min="1" ${maxAttr} step="1" data-order-qty="${item.book_id}" value="${item.quantity}" />
@@ -3097,6 +3165,7 @@ async function submitPurchaseOrder() {
     return showToast('Add at least one Ibn al-Arabi Foundation book before submitting.', 'error');
   }
 
+  const m = getDraftDeliveryMetrics();
   const btn = document.getElementById('btn-submit-order');
   btn.disabled = true;
   btn.textContent = 'Submitting...';
@@ -3109,6 +3178,9 @@ async function submitPurchaseOrder() {
         invoice_no: invoiceNo,
         order_date: orderDate,
         notes,
+        total_weight_kg: m.totalWeightKg,
+        rate_per_kg: m.ratePerKg,
+        delivery_charges: m.deliveryCharges,
         items: state.orders.draftItems.map((item) => ({
           book_id: item.book_id,
           quantity: item.quantity,
@@ -3117,8 +3189,14 @@ async function submitPurchaseOrder() {
     });
 
     state.orders.draftItems = [];
+    state.orders.weightManual = false;
+    state.orders.deliveryManual = false;
     document.getElementById('order-invoice-no').value = suggestInvoiceNo();
     document.getElementById('order-notes').value = '';
+    const rateEl = document.getElementById('order-rate-per-kg');
+    if (rateEl) rateEl.value = '0';
+    const ceilEl = document.getElementById('order-ceil-weight');
+    if (ceilEl) ceilEl.checked = false;
     renderOrderDraftTable();
     await Promise.all([loadOrders(), loadSellers()]);
     showToast(`Purchase Order Invoice #${res.order.invoice_no} submitted.`, 'success');
@@ -3190,7 +3268,14 @@ function renderOrdersTable() {
             <strong>${escapeHtml(o.seller_name)}</strong>
             ${o.seller_urdu_name ? `<div class="muted font-urdu" dir="rtl" style="font-size:12.5px; line-height:1.7;">${escapeHtml(o.seller_urdu_name)}</div>` : ''}
           </td>
-          <td class="num-cell"><strong>${formatRs(o.grand_total)}</strong></td>
+          <td class="num-cell">
+            <strong>${formatRs(o.grand_total)}</strong>
+            ${
+              Number(o.delivery_charges || 0) > 0
+                ? `<div class="muted" style="font-size:11px;">Incl. Delivery ${formatRs(o.delivery_charges)} (${Number(o.total_weight_kg || 0).toFixed(2)} kg)</div>`
+                : ''
+            }
+          </td>
           <td class="num-cell ${balanceDue > 0 ? 'text-danger' : ''}"><strong>${formatRs(balanceDue)}</strong></td>
           <td><span class="badge ${badge.cls}">${escapeHtml(badge.label)}</span></td>
           <td class="text-right">
@@ -3243,14 +3328,22 @@ async function openOrderDetailModal(orderId) {
       `${order.seller_name} • ${order.order_date}${duePart} • Status: ${order.status_detail || order.status}${balPart}${order.linked_record_id ? ` (Khata #${order.linked_record_id})` : ''}`;
 
     let totalQty = 0;
+    let booksSubtotal = 0;
     const rowsHtml = items
       .map((item, idx) => {
-        totalQty += Number(item.quantity) || 0;
+        const qty = Number(item.quantity) || 0;
+        totalQty += qty;
+        booksSubtotal += Number(item.line_total) || 0;
         const titleFmt = getTextFormatting(item.title, item.language);
+        const unitKg = Math.max(0, Number(item.weight_grams || 0)) / 1000;
+        const wText =
+          unitKg > 0
+            ? `<div class="muted" style="font-size:11.5px;">${unitKg.toFixed(2)} kg &times; ${qty} = ${(unitKg * qty).toFixed(2)} kg</div>`
+            : '';
         return `
           <tr>
             <td class="col-num">${idx + 1}</td>
-            <td dir="${titleFmt.dir}" class="${titleFmt.cls}"><strong>${escapeHtml(item.title)}</strong></td>
+            <td dir="${titleFmt.dir}" class="${titleFmt.cls}"><strong>${escapeHtml(item.title)}</strong>${wText}</td>
             <td class="num-cell">${item.quantity}</td>
             <td class="num-cell">${formatRs(item.unit_price)}</td>
             <td class="num-cell">${item.discount_percent}%</td>
@@ -3260,6 +3353,10 @@ async function openOrderDetailModal(orderId) {
         `;
       })
       .join('');
+
+    const orderWeightKg = Number(order.total_weight_kg || 0);
+    const orderRateKg = Number(order.rate_per_kg || 0);
+    const orderDelivery = Math.round(Number(order.delivery_charges || 0));
 
     document.getElementById('order-modal-body').innerHTML = `
       ${order.notes ? `<div class="status-banner" style="background: var(--surface-subtle); border-color: var(--border); color: var(--text);"><strong>Notes:</strong> ${escapeHtml(order.notes)}</div>` : ''}
@@ -3278,10 +3375,22 @@ async function openOrderDetailModal(orderId) {
           </thead>
           <tbody>${rowsHtml}</tbody>
           <tfoot>
-            <tr class="total-row">
-              <td colspan="2" class="text-right"><strong>Total</strong></td>
+            <tr>
+              <td colspan="2" class="text-right muted">Books Subtotal</td>
               <td class="num-cell"><strong>${totalQty.toLocaleString('en-PK')}</strong></td>
               <td colspan="3"></td>
+              <td class="num-cell"><strong>${formatRs(booksSubtotal)}</strong></td>
+            </tr>
+            ${
+              orderDelivery > 0 || orderWeightKg > 0
+                ? `<tr>
+                    <td colspan="6" class="text-right muted">Delivery Charges (${orderWeightKg.toFixed(2)} kg &times; Rs ${orderRateKg.toLocaleString('en-PK')}/kg)</td>
+                    <td class="num-cell"><strong>${formatRs(orderDelivery)}</strong></td>
+                  </tr>`
+                : ''
+            }
+            <tr class="total-row">
+              <td colspan="6" class="text-right"><strong>Grand Total</strong></td>
               <td class="num-cell grand-total-cell"><strong>${formatRs(order.grand_total)}</strong></td>
             </tr>
           </tfoot>
@@ -4343,17 +4452,22 @@ function printPurchaseOrder(orderData) {
   }
 
   let totalQty = 0;
-  let grandTotal = 0;
+  let booksSubtotal = 0;
   const rowsHtml = orderData.items
     .map((item, i) => {
       const qty = Number(item.quantity) || 0;
       totalQty += qty;
-      grandTotal += Number(item.line_total) || 0;
+      booksSubtotal += Number(item.line_total) || 0;
       const titleFmt = getTextFormatting(item.title, item.language);
+      const unitKg = Math.max(0, Number(item.weight_grams || 0)) / 1000;
+      const wSub =
+        unitKg > 0
+          ? `<div style="font-size:8.5pt; color:#555;">${unitKg.toFixed(2)} kg &times; ${qty} = ${(unitKg * qty).toFixed(2)} kg</div>`
+          : '';
       return `
         <tr>
           <td class="center">${i + 1}</td>
-          <td dir="${titleFmt.dir}" class="${titleFmt.cls}">${escapeHtml(item.title)}</td>
+          <td dir="${titleFmt.dir}" class="${titleFmt.cls}">${escapeHtml(item.title)}${wSub}</td>
           <td class="num">${qty}</td>
           <td class="num">${formatRs(item.unit_price)}</td>
           <td class="num">${item.discount_percent}%</td>
@@ -4363,6 +4477,11 @@ function printPurchaseOrder(orderData) {
       `;
     })
     .join('');
+
+  const totalWeightKg = Number(orderData.total_weight_kg || 0);
+  const ratePerKg = Number(orderData.rate_per_kg || 0);
+  const deliveryCharges = Math.round(Number(orderData.delivery_charges || 0));
+  const grandTotal = booksSubtotal + deliveryCharges;
 
   const printEl = document.getElementById('print-invoice');
   printEl.innerHTML = `
@@ -4394,10 +4513,22 @@ function printPurchaseOrder(orderData) {
       </thead>
       <tbody>${rowsHtml}</tbody>
       <tfoot>
-        <tr class="inv-total-row">
-          <td colspan="2" style="text-align: right;">GRAND TOTAL</td>
+        <tr>
+          <td colspan="2" style="text-align: right;">Books Subtotal</td>
           <td class="num">${totalQty}</td>
           <td colspan="3"></td>
+          <td class="num">${formatRs(booksSubtotal)}</td>
+        </tr>
+        ${
+          deliveryCharges > 0 || totalWeightKg > 0
+            ? `<tr>
+                <td colspan="6" style="text-align: right;">Delivery Charges (${totalWeightKg.toFixed(2)} kg &times; Rs ${ratePerKg.toLocaleString('en-PK')}/kg)</td>
+                <td class="num">${formatRs(deliveryCharges)}</td>
+              </tr>`
+            : ''
+        }
+        <tr class="inv-total-row">
+          <td colspan="6" style="text-align: right;">GRAND TOTAL</td>
           <td class="num">${formatRs(grandTotal)}</td>
         </tr>
       </tfoot>
@@ -4685,6 +4816,7 @@ function bindEvents() {
       language: document.getElementById('new-book-language').value,
       retail_price: Number(document.getElementById('new-book-price').value),
       stock: Number(document.getElementById('new-book-stock').value) || 0,
+      weight_grams: Math.max(0, Math.round(Number(document.getElementById('new-book-weight').value) || 0)),
       isbn_gtin: document.getElementById('new-book-isbn').value.trim(),
       wc_product_id: wcIdRaw ? Number(wcIdRaw) : null,
     };
@@ -4884,6 +5016,7 @@ function bindEvents() {
         wc_product_id: rawWcId ? Number(rawWcId) : null,
         language: tr.querySelector('[data-edit-field="language"]').value,
         stock: Number(tr.querySelector('[data-edit-field="stock"]').value) || 0,
+        weight_grams: Math.max(0, Math.round(Number(tr.querySelector('[data-edit-field="weight_grams"]').value) || 0)),
         retail_price: Number(tr.querySelector('[data-edit-field="retail_price"]').value),
       };
       if (publisher) {
@@ -5039,7 +5172,37 @@ function bindEvents() {
   });
   document.getElementById('btn-clear-order').addEventListener('click', () => {
     state.orders.draftItems = [];
+    state.orders.weightManual = false;
+    state.orders.deliveryManual = false;
+    const rateEl = document.getElementById('order-rate-per-kg');
+    if (rateEl) rateEl.value = '0';
+    const ceilEl = document.getElementById('order-ceil-weight');
+    if (ceilEl) ceilEl.checked = false;
     renderOrderDraftTable();
+  });
+  document.getElementById('order-total-weight')?.addEventListener('input', () => {
+    state.orders.weightManual = true;
+    updateOrderDraftTotals();
+  });
+  document.getElementById('btn-order-weight-auto')?.addEventListener('click', () => {
+    state.orders.weightManual = false;
+    updateOrderDraftTotals();
+  });
+  document.getElementById('order-rate-per-kg')?.addEventListener('input', () => {
+    state.orders.deliveryManual = false;
+    updateOrderDraftTotals();
+  });
+  document.getElementById('order-ceil-weight')?.addEventListener('change', () => {
+    state.orders.deliveryManual = false;
+    updateOrderDraftTotals();
+  });
+  document.getElementById('order-delivery-charges')?.addEventListener('input', () => {
+    state.orders.deliveryManual = true;
+    updateOrderDraftTotals();
+  });
+  document.getElementById('btn-order-delivery-auto')?.addEventListener('click', () => {
+    state.orders.deliveryManual = false;
+    updateOrderDraftTotals();
   });
 
   const orderSearchInput = document.getElementById('order-book-search');
@@ -5105,12 +5268,16 @@ function bindEvents() {
       ? Number(document.getElementById('order-seller').value)
       : Number(state.user?.seller_id);
     const seller = state.sellers.find((s) => s.id === sellerId);
+    const m = getDraftDeliveryMetrics();
     printPurchaseOrder({
       seller_name: seller ? seller.name : state.user?.seller_name || 'Seller',
       seller_urdu_name: seller ? seller.urdu_name : state.user?.seller_urdu_name || '',
       invoice_no: document.getElementById('order-invoice-no').value.trim() || 'DRAFT',
       order_date: document.getElementById('order-date').value || todayISO(),
       notes: document.getElementById('order-notes').value.trim(),
+      total_weight_kg: m.totalWeightKg,
+      rate_per_kg: m.ratePerKg,
+      delivery_charges: m.deliveryCharges,
       items: state.orders.draftItems,
     });
   });

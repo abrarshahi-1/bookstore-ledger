@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@400;500;600;700&family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261205c" />
+  <link rel="stylesheet" href="/styles.css?v=20261205d" />
 </head>
 <body>
   <!-- ==================== AUTHENTICATION SCREEN ==================== -->
@@ -434,6 +434,10 @@
                 <input type="number" id="new-book-stock" class="control" step="1" value="0" placeholder="0" />
               </div>
               <div class="field">
+                <label for="new-book-weight">Weight (grams)</label>
+                <input type="number" id="new-book-weight" class="control" min="0" step="1" value="0" placeholder="e.g. 850" />
+              </div>
+              <div class="field">
                 <label for="new-book-isbn">ISBN / GTIN</label>
                 <input type="text" id="new-book-isbn" class="control" placeholder="e.g. 978-969-519-198-9" />
               </div>
@@ -503,6 +507,7 @@
                   <th style="width: 105px;" class="text-right">Discount %</th>
                   <th style="width: 90px;">Language</th>
                   <th style="width: 85px;" class="text-right"><button type="button" class="th-sort-btn th-sort-right" data-sort-key="stock">Stock <span class="sort-ind" aria-hidden="true">⇅</span></button></th>
+                  <th style="width: 85px;" class="text-right">Weight (g)</th>
                   <th style="width: 105px;" class="text-right"><button type="button" class="th-sort-btn th-sort-right" data-sort-key="khata_copies">In Khata <span class="sort-ind" aria-hidden="true">⇅</span></button></th>
                   <th style="width: 130px;" class="text-right"><button type="button" class="th-sort-btn th-sort-right" data-sort-key="retail_price">Retail Price (Rs) <span class="sort-ind" aria-hidden="true">⇅</span></button></th>
                   <th id="catalog-actions-col" style="width: 155px;" class="text-right">Actions</th>
@@ -510,7 +515,7 @@
               </thead>
               <tbody id="catalog-tbody">
                 <tr class="empty-row">
-                  <td colspan="11">Loading master catalog...</td>
+                  <td colspan="12">Loading master catalog...</td>
                 </tr>
               </tbody>
             </table>
@@ -642,16 +647,58 @@
                 </tr>
               </tbody>
               <tfoot>
-                <tr class="total-row">
-                  <td colspan="3" class="text-right"><strong>Total</strong></td>
+                <tr>
+                  <td colspan="3" class="text-right muted">Books Subtotal</td>
                   <td class="num-cell"><strong id="order-total-qty">0</strong></td>
                   <td colspan="3"></td>
+                  <td class="num-cell"><strong id="order-books-subtotal">Rs 0</strong></td>
+                  <td></td>
+                </tr>
+                <tr>
+                  <td colspan="7" class="text-right muted">
+                    Delivery Charges (<span id="order-delivery-formula">0.00 kg &times; Rs 0/kg</span>)
+                  </td>
+                  <td class="num-cell"><strong id="order-delivery-display">Rs 0</strong></td>
+                  <td></td>
+                </tr>
+                <tr class="total-row">
+                  <td colspan="7" class="text-right"><strong>Grand Total (Books + Delivery)</strong></td>
                   <td class="num-cell grand-total-cell"><strong id="order-grand-total">Rs 0</strong></td>
                   <td></td>
                 </tr>
               </tfoot>
             </table>
           </div>
+
+          <div class="order-delivery-panel">
+            <div class="order-delivery-grid">
+              <div class="field">
+                <label for="order-total-weight">Total Weight (kg)</label>
+                <div class="input-group">
+                  <input type="number" id="order-total-weight" class="control control-num" min="0" step="0.01" value="0" />
+                  <button type="button" id="btn-order-weight-auto" class="btn btn-ghost btn-sm" title="Reset to auto-calculated weight from books">Auto</button>
+                </div>
+              </div>
+              <div class="field">
+                <label for="order-rate-per-kg">Delivery Rate (Rs / kg)</label>
+                <input type="number" id="order-rate-per-kg" class="control control-num" min="0" step="1" value="0" placeholder="e.g. 150" />
+              </div>
+              <div class="field">
+                <label for="order-delivery-charges">Delivery Charges (Rs)</label>
+                <div class="input-group">
+                  <input type="number" id="order-delivery-charges" class="control control-num" min="0" step="1" value="0" />
+                  <button type="button" id="btn-order-delivery-auto" class="btn btn-ghost btn-sm" title="Recalculate from Weight × Rate/kg">Auto</button>
+                </div>
+              </div>
+              <div class="field" style="justify-content: flex-end;">
+                <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer; margin-top: 22px; text-transform:none; letter-spacing:0; font-size:13px;">
+                  <input type="checkbox" id="order-ceil-weight" />
+                  Round up weight (<code>Math.ceil</code> kg)
+                </label>
+              </div>
+            </div>
+          </div>
+
           <div class="builder-actions">
             <div class="builder-actions-left">
               <span class="muted">Publisher discount applies automatically.</span>
@@ -1374,7 +1421,7 @@
   <!-- Toast Container -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="/seller-dashboard-data.js?v=20261205c"></script>
-  <script src="/app.js?v=20261205c"></script>
+  <script src="/seller-dashboard-data.js?v=20261205d"></script>
+  <script src="/app.js?v=20261205d"></script>
 </body>
 </html>

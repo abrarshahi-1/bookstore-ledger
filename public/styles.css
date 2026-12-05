@@ -1375,6 +1375,26 @@ input[type='number'] {
   grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
 }
 
+.order-delivery-panel {
+  padding: 14px 20px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-subtle);
+}
+
+.order-delivery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.order-weight-sub {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
 .draft-order-banner {
   margin-top: 14px;
   background: #fef9c3;

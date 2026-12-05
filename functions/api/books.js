@@ -33,6 +33,13 @@ function parseStockValue(val, fallback = 0) {
   return Math.round(num);
 }
 
+function parseWeightGrams(val, fallback = 0) {
+  if (val === '' || val === null || val === undefined) return fallback;
+  const num = Number(val);
+  if (!Number.isFinite(num) || num < 0) return fallback;
+  return Math.round(num);
+}
+
 function parseIsbnGtin(val) {
   const str = String(val || '').trim();
   if (!str || str.toLowerCase() === 'yoast_seo') return '';
@@ -69,7 +76,7 @@ async function syncPublisherDiscount(env, publisher, hasDiscountField, discountV
 const BOOK_WITH_KHATA_SELECT = `
   SELECT
     b.id, b.title, b.publisher, b.language, b.retail_price, b.stock,
-    b.isbn_gtin, b.wc_product_id, b.is_active,
+    b.weight_grams, b.isbn_gtin, b.wc_product_id, b.is_active,
     p.default_discount AS publisher_discount,
     COALESCE(kh.khata_copies, 0) AS khata_copies,
     COALESCE(kh.khata_batches, 0) AS khata_batches
@@ -237,6 +244,7 @@ export async function onRequestPost({ request, env }) {
     const language = normalizeLanguage(body.language);
     const retailPrice = Math.max(0, Math.round(Number(body.retail_price) || 0));
     const stock = parseStockValue(body.stock, 0);
+    const weightGrams = parseWeightGrams(body.weight_grams, 0);
     const isbnGtin = parseIsbnGtin(body.isbn_gtin);
     const wcProductId = parseWcProductId(body.wc_product_id);
 
@@ -248,10 +256,10 @@ export async function onRequestPost({ request, env }) {
     await syncPublisherDiscount(env, publisher, hasDiscount, body.publisher_discount);
 
     const result = await env.DB.prepare(
-      `INSERT INTO books (title, publisher, language, retail_price, stock, isbn_gtin, wc_product_id, is_active)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 1)`
+      `INSERT INTO books (title, publisher, language, retail_price, stock, weight_grams, isbn_gtin, wc_product_id, is_active)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`
     )
-      .bind(title, publisher, language, retailPrice, stock, isbnGtin, wcProductId)
+      .bind(title, publisher, language, retailPrice, stock, weightGrams, isbnGtin, wcProductId)
       .run();
 
     const book = await env.DB.prepare(
@@ -295,7 +303,7 @@ export async function onRequestPut({ request, env }) {
     }
 
     const existing = await env.DB.prepare(
-      'SELECT id, stock, isbn_gtin, wc_product_id FROM books WHERE id = ?'
+      'SELECT id, stock, weight_grams, isbn_gtin, wc_product_id FROM books WHERE id = ?'
     )
       .bind(id)
       .first();
@@ -305,6 +313,10 @@ export async function onRequestPut({ request, env }) {
 
     const hasStock = Object.prototype.hasOwnProperty.call(body, 'stock');
     const stock = hasStock ? parseStockValue(body.stock, existing.stock) : existing.stock;
+    const hasWeight = Object.prototype.hasOwnProperty.call(body, 'weight_grams');
+    const weightGrams = hasWeight
+      ? parseWeightGrams(body.weight_grams, existing.weight_grams || 0)
+      : Number(existing.weight_grams || 0);
     const hasIsbn = Object.prototype.hasOwnProperty.call(body, 'isbn_gtin');
     const isbnGtin = hasIsbn ? parseIsbnGtin(body.isbn_gtin) : existing.isbn_gtin || '';
     const hasWcId = Object.prototype.hasOwnProperty.call(body, 'wc_product_id');
@@ -315,10 +327,10 @@ export async function onRequestPut({ request, env }) {
 
     await env.DB.prepare(
       `UPDATE books
-       SET title = ?, publisher = ?, language = ?, retail_price = ?, stock = ?, isbn_gtin = ?, wc_product_id = ?, is_active = ?
+       SET title = ?, publisher = ?, language = ?, retail_price = ?, stock = ?, weight_grams = ?, isbn_gtin = ?, wc_product_id = ?, is_active = ?
        WHERE id = ?`
     )
-      .bind(title, publisher, language, retailPrice, stock, isbnGtin, wcProductId, isActive, id)
+      .bind(title, publisher, language, retailPrice, stock, weightGrams, isbnGtin, wcProductId, isActive, id)
       .run();
 
     const book = await env.DB.prepare(
